@@ -879,7 +879,7 @@ function PaymentSettlementModal({ row, settlement, onClose, onSave, isAdmin=fals
   </div>
 }
 
-function PaymentsTab({ shipments, shipmentLines, rows, isAdmin=false }) {
+function PaymentsTab({ shipments, shipmentLines, rows, orderRows, isAdmin=false }) {
   const [search, setSearch] = useShippingFilterMemory('payments.search','')
   const [groupBy, setGroupBy] = useShippingFilterMemory('payments.group','none')
   const [sort, setSort] = useShippingFilterMemory('payments.sort',{ col:'buyer_due_date', dir:'asc' })
@@ -913,24 +913,18 @@ function PaymentsTab({ shipments, shipmentLines, rows, isAdmin=false }) {
   const [colOrder, setColOrder] = useState(savedPayView.order)
   useEffect(() => saveTableView('shipping.payments', visibleCols, colOrder), [visibleCols, colOrder])
   const rowMap = Object.fromEntries(rows.map(q => [q.id, q]))
+  const sourceFor = line => rowMap[line.queue_id] || orderRows[line.order_id]
   const baseData = shipments.map(s => {
     const meta = shipmentMeta(s)
     const lines = shipmentLines.filter(l => l.shipment_id === s.id)
-    const lm = (l) => lineMeta(meta, l.queue_id)
+    const lm = (l) => savedLineMeta(meta, l)
     const qty = lines.length?lines.reduce((a,l)=>a+num(firstNonEmpty(l.shipped_qty,l.ship_qty,lm(l).qty)),0):num(meta.historical?.qty)
-    const valueFromLines = lines.reduce((a,l)=>{
-      const q = rowMap[l.queue_id] || {}
-      const shipQty = num(firstNonEmpty(l.shipped_qty, l.ship_qty, lm(l).qty))
-      const qQty = num(q.qty)
-      const matrixValue = num(q.value)
-      if (qQty && matrixValue && shipQty) return a + ((matrixValue / qQty) * shipQty)
-      return a + num(firstNonEmpty(l.value, lm(l).value))
-    },0)
+    const valueFromLines = lines.reduce((sum, line) => sum + shipmentLineValue(line, lm(line), sourceFor(line)), 0)
     const value = meta.historical?.value !== undefined && meta.historical?.value !== null && meta.historical?.value !== '' ? num(meta.historical.value) : valueFromLines
-    const purchaseTaxPkr = lines.reduce((a,l)=>{ const q=rowMap[l.queue_id]||{}; const shipQty=num(firstNonEmpty(l.shipped_qty,l.ship_qty,lm(l).qty)); const ratio=num(q.qty)?shipQty/num(q.qty):1; return a + (num(q.purchase_tax_pkr)*ratio) },0)
-    const buyers = [...new Set(lines.map(l=>rowMap[l.queue_id]?.buyer_name).filter(Boolean))]
-    const currency = meta.currency || lines.map(l=>rowMap[l.queue_id]?.currency).find(Boolean) || 'USD'
-    const terms = lines.map(l=>rowMap[l.queue_id]?.buyer_payment_terms_days).find(v=>num(v)>0) || 0
+    const purchaseTaxPkr = lines.reduce((a,l)=>{ const q=sourceFor(l)||{}; const shipQty=num(firstNonEmpty(l.shipped_qty,l.ship_qty,lm(l).qty)); const ratio=num(q.qty)?shipQty/num(q.qty):1; return a + (num(q.purchase_tax_pkr)*ratio) },0)
+    const buyers = [...new Set(lines.map(l=>sourceFor(l)?.buyer_name).filter(Boolean))]
+    const currency = meta.currency || lines.map(l=>sourceFor(l)?.currency).find(Boolean) || 'USD'
+    const terms = lines.map(l=>sourceFor(l)?.buyer_payment_terms_days).find(v=>num(v)>0) || 0
     return { ...s, buyer: buyers.join(', ') || meta.historical?.buyer || '—', ship_date:s.shipment_date, qty, value, currency, buyer_payment_terms_days:terms, purchase_tax_pkr:purchaseTaxPkr }
   })
   const data = baseData.map(s => {
@@ -1182,7 +1176,7 @@ export default function Shipping() {
   }
   return <div style={{ display:'flex', flexDirection:'column', height:'100%', background:'#fff', overflow:'hidden' }}>
     <div style={{ padding:'0 24px', borderBottom:'1px solid #eef0f4', flexShrink:0 }}><div style={{ display:'flex', gap:4 }}><button style={{ padding:'12px 16px 10px', border:'none', borderBottom:activeTab==='create'?'3px solid #111827':'3px solid transparent', background:'transparent', fontSize:13, fontWeight:700, cursor:'pointer', color:activeTab==='create'?'#111827':'#6b7280' }} onClick={()=>setActiveTab('create')}>Bookings</button><button style={{ padding:'12px 16px 10px', border:'none', borderBottom:activeTab==='shipments'?'3px solid #111827':'3px solid transparent', background:'transparent', fontSize:13, fontWeight:700, cursor:'pointer', color:activeTab==='shipments'?'#111827':'#6b7280' }} onClick={()=>setActiveTab('shipments')}>Shipments</button>{isAdmin && <button style={{ padding:'12px 16px 10px', border:'none', borderBottom:activeTab==='payments'?'3px solid #111827':'3px solid transparent', background:'transparent', fontSize:13, fontWeight:700, cursor:'pointer', color:activeTab==='payments'?'#111827':'#6b7280' }} onClick={()=>setActiveTab('payments')}>Payments</button>}</div></div>
-    {activeTab === 'create' ? <BookingRecords bookings={bookings} bookingLines={bookingLines} allocations={bookingAllocations} queues={queues} orders={orders} shipmentLines={shipmentLines} onRefresh={load} onCreateShipment={()=>{setActiveTab('shipments');setDirectMode('booking')}} /> : activeTab === 'shipments' ? <ShipmentsTab shipments={shipments} shipmentLines={shipmentLines} rows={rows} orderRows={orderRows} onRefresh={load} onEdit={openEditShipment} onPastShipment={setPastDraft} onNewDirect={setDirectMode} /> : isAdmin ? <PaymentsTab shipments={shipments} shipmentLines={shipmentLines} rows={rows} isAdmin={isAdmin} /> : <BookingRecords bookings={bookings} bookingLines={bookingLines} allocations={bookingAllocations} queues={queues} orders={orders} shipmentLines={shipmentLines} onRefresh={load} onCreateShipment={()=>{setActiveTab('shipments');setDirectMode('booking')}} />}
+    {activeTab === 'create' ? <BookingRecords bookings={bookings} bookingLines={bookingLines} allocations={bookingAllocations} queues={queues} orders={orders} shipmentLines={shipmentLines} onRefresh={load} onCreateShipment={()=>{setActiveTab('shipments');setDirectMode('booking')}} /> : activeTab === 'shipments' ? <ShipmentsTab shipments={shipments} shipmentLines={shipmentLines} rows={rows} orderRows={orderRows} onRefresh={load} onEdit={openEditShipment} onPastShipment={setPastDraft} onNewDirect={setDirectMode} /> : isAdmin ? <PaymentsTab shipments={shipments} shipmentLines={shipmentLines} rows={rows} orderRows={orderRows} isAdmin={isAdmin} /> : <BookingRecords bookings={bookings} bookingLines={bookingLines} allocations={bookingAllocations} queues={queues} orders={orders} shipmentLines={shipmentLines} onRefresh={load} onCreateShipment={()=>{setActiveTab('shipments');setDirectMode('booking')}} />}
     {directMode && <DirectShipment mode={directMode} bookings={bookings} bookingLines={bookingLines} allocations={bookingAllocations} orders={orders} queues={queues} shipmentLines={shipmentLines} onClose={()=>setDirectMode(null)} onDone={load}/> }
     {pastDraft !== undefined && <HistoricalShipmentModal shipments={shipments} draft={pastDraft} onClose={()=>setPastDraft(undefined)} onDone={()=>{setPastDraft(undefined);load();setActiveTab('shipments')}} />}
     {showModal && <ShipmentModal selectedQueues={editDraft ? editDraft.qRows : selectedQueues} shipments={shipments} draft={editDraft} onClose={()=>{setShowModal(false); setEditDraft(null)}} onDone={()=>{ setShowModal(false); setEditDraft(null); setSelectedIds(new Set()); load(); setActiveTab('shipments') }} />}
