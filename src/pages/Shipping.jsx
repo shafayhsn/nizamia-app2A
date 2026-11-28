@@ -341,28 +341,38 @@ function ShipmentModal({ selectedQueues, shipments, onClose, onDone, draft }) {
     if (!isEdit) meta.display_status = status
     const storedStatus = isEdit ? undefined : 'Open'
     const packedNotes = packShippingNotes(header.notes, meta)
-    const headerPayload = { shipment_no:isEdit ? header.shipment_no : null, shipment_date:header.shipment_date, container_no:header.container_no || null, container_number:header.container_no || null, cro_lp_no:header.cro_lp_no || null, booking_ref:header.cro_lp_no || null, gate_pass_no:header.gate_pass_no || null, delivery_challan_no:header.delivery_challan_no || null, gd_no:header.gd_no || null, hbl_hawb_no:header.hbl_hawb_no || null, fi_no:header.fi_no || null, lc_no:header.lc_no || null, tracking_url:header.tracking_url || null, etd:header.etd || null, eta:header.eta || null, notes:packedNotes || null, status:storedStatus }
-    let sh = draft?.shipment || null
-    let error = null
-    {
-      const res = await saveShipmentHeader(headerPayload, isEdit, draft?.shipment?.id)
-      sh = res.data; error = res.error
+    const headerPayload = {
+      shipment_no: isEdit ? header.shipment_no : null,
+      shipment_date: header.shipment_date,
+      container_no: header.container_no || null,
+      booking_ref: header.cro_lp_no || null,
+      gate_pass_no: header.gate_pass_no || null,
+      delivery_challan_no: header.delivery_challan_no || null,
+      gd_no: header.gd_no || null,
+      hbl_hawb_no: header.hbl_hawb_no || null,
+      fi_no: header.fi_no || null,
+      lc_no: header.lc_no || null,
+      tracking_url: header.tracking_url || null,
+      etd: header.etd || null,
+      eta: header.eta || null,
+      notes: packedNotes || null,
+      status: storedStatus
     }
-    if (error && /container_no|container_number|cro_lp_no|booking_ref|gate_pass_no|delivery_challan_no|gd_no|hbl_hawb_no|fi_no|lc_no|tracking_url|schema cache/i.test(error.message || '')) {
-      const fallback = { shipment_no:isEdit ? header.shipment_no : null, shipment_date:header.shipment_date, etd:header.etd || null, eta:header.eta || null, notes:packedNotes || null, status:storedStatus }
-      const res = await saveShipmentHeader(fallback, isEdit, draft?.shipment?.id)
-      sh = res.data; error = res.error
-    }
+    const { data: sh, error } = await saveShipmentHeader(headerPayload, isEdit, draft?.shipment?.id)
     if (error || !sh) { alert(error?.message || 'Could not save shipment.'); setSaving(false); return }
 
     if (draft?.preserveLines) { setSaving(false); onDone(); return }
-    if (isEdit) await supabase.from('shipment_lines').delete().eq('shipment_id', sh.id)
-    const fullLines = selectedQueues.map(q => ({ shipment_id:sh.id, queue_id:q.id, order_id:q.order_id, shipped_qty:num(lines[q.id]?.qty), ship_qty:num(lines[q.id]?.qty), cartons:num(lines[q.id]?.cartons) || null, cbm:num(lines[q.id]?.cbm) || null, value:num(lines[q.id]?.value) || null, close_queue:!!lines[q.id]?.close_queue, close_reason:lines[q.id]?.close_reason || null }))
-    let res = await supabase.from('shipment_lines').insert(fullLines)
-    if (res.error && /ship_qty|cartons|cbm|value|close_queue|close_reason|schema cache/i.test(res.error.message || '')) {
-      const minimalLines = selectedQueues.map(q => ({ shipment_id:sh.id, queue_id:q.id, order_id:q.order_id, shipped_qty:num(lines[q.id]?.qty) }))
-      res = await supabase.from('shipment_lines').insert(minimalLines)
+    if (isEdit) {
+      const { error: deleteError } = await supabase.from('shipment_lines').delete().eq('shipment_id', sh.id)
+      if (deleteError) { alert(deleteError.message); setSaving(false); return }
     }
+    const shipmentLines = selectedQueues.map(q => ({
+      shipment_id: sh.id,
+      queue_id: q.id,
+      order_id: q.order_id,
+      shipped_qty: num(lines[q.id]?.qty)
+    }))
+    const res = await supabase.from('shipment_lines').insert(shipmentLines)
     if (res.error) { alert(res.error.message || 'Shipment saved but lines failed.'); setSaving(false); return }
     const closing = selectedQueues.filter(q => lines[q.id]?.close_queue)
     for (const q of closing) await supabase.from('order_queues').update({ status:'Completed' }).eq('id', q.id)
