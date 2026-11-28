@@ -23,6 +23,7 @@ const btn = { height:32, padding:'0 12px', border:'1px solid #e5e7eb', borderRad
 
 
 const SETTINGS_KEY = 'nizamia:sampling:table-settings:v2'
+const WIP_FILTER_STAGES = STAGES.filter(x => x !== 'Ready')
 const TAB_DEFAULTS = {groupBy:'none',sortBy:'due-asc',filterBuyer:[],filterType:[],filterStage:[],filterApproval:[],query:''}
 function readSettings() {
   try { return JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') } catch { return {} }
@@ -583,8 +584,12 @@ export default function SamplingApprovals() {
   }, [samples, orderMap, buyerMap, refreshKey, sampleComments, parcelItems])
 
   const isCompleted = r => r.stage === 'Ready' || (r.approvalStatus === 'Approved' && r.stage === 'Ready')
-  const stageOptions = viewTab === 'completed' ? ['Ready'] : STAGES.filter(x=>x!=='Ready')
+  const completedStatuses = useMemo(() => ['Ready', ...new Set(allRows
+    .filter(r => r.stage === 'Ready' && r.currentStatus.label !== 'Ready')
+    .map(r => r.currentStatus.label))].sort(), [allRows])
+  const stageOptions = viewTab === 'completed' ? completedStatuses : WIP_FILTER_STAGES
   const rows = useMemo(() => {
+    const selectedStages = filterStage.filter(stage => stageOptions.includes(stage))
     const filtered = allRows.filter(r => {
       if (viewTab === 'completed' ? !isCompleted(r) : isCompleted(r)) return false
       const customer = r.order.buyer_name || r.buyer.name || ''
@@ -592,7 +597,8 @@ export default function SamplingApprovals() {
       if (!hay.includes(query.toLowerCase())) return false
       if (filterBuyer.length && !filterBuyer.includes(customer)) return false
       if (filterType.length && !filterType.includes((r.sample_type || ''))) return false
-      if (filterStage.some(x=>stageOptions.includes(x)) && !filterStage.includes(r.stage)) return false
+      const displayedStage = viewTab === 'completed' ? r.currentStatus.label : r.stage
+      if (selectedStages.length && !selectedStages.includes(displayedStage)) return false
       if (filterApproval.length && !filterApproval.includes(r.approvalStatus)) return false
       return true
     })
@@ -610,7 +616,7 @@ export default function SamplingApprovals() {
       if (sortBy === 'qty-desc') return (b.qty || 0)-(a.qty || 0)
       return 0
     })
-  }, [allRows, viewTab, query, filterBuyer, filterType, filterStage, filterApproval, sortBy])
+  }, [allRows, viewTab, query, filterBuyer, filterType, filterStage, filterApproval, sortBy, stageOptions])
 
   const buyerOptions = [...new Set(allRows.map(r => r.order.buyer_name || r.buyer.name).filter(Boolean))].sort()
   const typeOptions = [...new Set(allRows.map(r => r.sample_type).filter(Boolean))].sort()
@@ -789,7 +795,7 @@ export default function SamplingApprovals() {
         <select value={sortBy} onChange={e=>setSortBy(e.target.value)} style={{...inp,width:'100%',minWidth:0}}><option value="due-asc">⇅ Due Date (Asc)</option><option value="due-desc">⇅ Due Date (Desc)</option><option value="sam-new">⇅ SAM # (Newest)</option><option value="sam-old">⇅ SAM # (Oldest)</option><option value="customer">⇅ Customer (A–Z)</option><option value="style">⇅ Style # (A–Z)</option><option value="qty-desc">⇅ Qty (High–Low)</option></select>
         <MultiFilter title="Customers" options={buyerOptions} value={filterBuyer} onChange={setFilterBuyer}/>
         <MultiFilter title="Types" options={typeOptions} value={filterType} onChange={setFilterType}/>
-        <MultiFilter title="Stages" options={stageOptions} value={filterStage.filter(x=>stageOptions.includes(x))} onChange={setFilterStage}/>
+        <MultiFilter title={viewTab === 'completed' ? 'Statuses' : 'Stages'} options={stageOptions} value={filterStage.filter(x=>stageOptions.includes(x))} onChange={setFilterStage}/>
         <MultiFilter title="Approvals" options={approvalOptions} value={filterApproval} onChange={setFilterApproval}/>
 
       </div>
