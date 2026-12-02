@@ -344,7 +344,7 @@ const STATUS_OPTIONS = [
 
 
 function orderStatusMode(order) {
-  return order.status_manual_override ? order.status : 'Automatic'
+  return order.status_manual_override ? order.stored_status : 'Automatic'
 }
 
 async function orderLogisticsTotals(table, quantity, parentTable) {
@@ -3575,10 +3575,11 @@ export default function Orders() {
   },[metadataOrder,orders])
   async function loadOrders() {
     setLoading(true)
-    const [{ data }, shippedByOrder, bookedByOrder, { data: queueRows }] = await Promise.all([
+    const [{ data }, shippedByOrder, bookedByOrder, shortByOrder, { data: queueRows }] = await Promise.all([
       supabase.from('orders').select('id,job_id,job_number,buyer_name,buyer_id,style_number,po_number,po_date,ship_date,planned_date,status,status_manual_override,total_qty,total_value_usd,factory_ref,brand_name,store_name,merchandiser_name,description,queue_split_rule,excess_cutting_pct,style_image_url,nzos_image_version,created_at').order('ship_date', { ascending: true, nullsLast: true }),
       orderLogisticsTotals('shipment_lines', 'shipped_qty', 'shipments'),
       orderLogisticsTotals('shipping_booking_lines', 'qty', 'shipping_bookings'),
+      orderLogisticsTotals('shipping_booking_lines', 'short_qty', 'shipping_bookings'),
       supabase.from('order_queues').select('order_id'),
     ])
     const qCountByOrder = {}
@@ -3587,14 +3588,16 @@ export default function Orders() {
       const shipped = shippedByOrder?.get(o.id) || 0
       const booked = bookedByOrder?.get(o.id) || 0
       const total = Number(o.total_qty) || 0
+      const shortQty = shortByOrder?.get(o.id) || 0
       let status = o.status
-      if (!o.status_manual_override && shippedByOrder && bookedByOrder) {
+      if (shippedByOrder && shortQty > 0 && total > 0 && shipped + shortQty >= total && status !== 'Cancelled') status = 'Shipped'
+      else if (!o.status_manual_override && shippedByOrder && bookedByOrder) {
         if (total > 0 && shipped >= total) status = 'Shipped'
         else if (total > 0 && booked >= total) status = 'Booked'
         else if (['Booked', 'Shipped', 'Cancelled'].includes(status)) status = 'Active'
       }
-      return { ...o, status, shipped_qty: shipped, booked_qty: booked,
-        balance_qty: Math.max(0, total - shipped), q_count: qCountByOrder[o.id] || 0 }
+      return { ...o, status, stored_status: o.status, shipped_qty: shipped, booked_qty: booked,
+        balance_qty: Math.max(0, total - shipped - shortQty), short_qty: shortQty, q_count: qCountByOrder[o.id] || 0 }
     })
     setOrders(mapped)
     setLoading(false)
@@ -4093,7 +4096,7 @@ export default function Orders() {
     if (key === 'store') return <td style={{ padding: '9px 12px', borderBottom: '1px solid #f9fafb', fontSize: 11, color: '#374151', whiteSpace: 'nowrap' }}>{o.store_name || '—'}</td>
     if (key === 'po') return <td style={{ padding: '9px 12px', borderBottom: '1px solid #f9fafb', fontSize: 11, color: '#6b7280', fontFamily: 'monospace' }}>{o.po_number || '—'}</td>
     if (key === 'factory_ref') return <td style={{ padding: '9px 12px', borderBottom: '1px solid #f9fafb', fontSize: 11, color: '#6b7280', fontFamily: 'monospace' }}>{o.factory_ref || '—'}</td>
-    if (key === 'qty') return <td style={{ padding: '9px 12px', borderBottom: '1px solid #f9fafb', fontFamily: 'monospace', fontSize: 11 }}><div style={{ fontWeight:700 }}>{o.total_qty?.toLocaleString() || '—'}</div>{o.booked_qty > 0 && <div style={{ color:'#475569', marginTop:2 }}>Booked {o.booked_qty.toLocaleString()}</div>}<div style={{ color:'#2563eb', marginTop:2 }}>Ship {Number(o.shipped_qty || 0).toLocaleString()}</div><div style={{ color:'#111827', marginTop:2 }}>Bal {Number(o.balance_qty || 0).toLocaleString()}</div></td>
+    if (key === 'qty') return <td style={{ padding: '9px 12px', borderBottom: '1px solid #f9fafb', fontFamily: 'monospace', fontSize: 11 }}><div style={{ fontWeight:700 }}>{o.total_qty?.toLocaleString() || '—'}</div>{o.booked_qty > 0 && <div style={{ color:'#475569', marginTop:2 }}>Booked {o.booked_qty.toLocaleString()}</div>}<div style={{ color:'#2563eb', marginTop:2 }}>Ship {Number(o.shipped_qty || 0).toLocaleString()}</div>{o.short_qty > 0 && <div>Short {o.short_qty.toLocaleString()}</div>}<div style={{ color:'#111827', marginTop:2 }}>Bal {Number(o.balance_qty || 0).toLocaleString()}</div></td>
     if (key === 'value') return <td style={{ padding: '9px 12px', borderBottom: '1px solid #f9fafb', fontSize: 12, fontWeight: 700 }}>{o.total_value_usd ? `$${parseFloat(o.total_value_usd).toLocaleString(undefined, { maximumFractionDigits: 0 })}` : '—'}</td>
     if (key === 'ship_date') return <td style={{ padding: '9px 12px', borderBottom: '1px solid #f9fafb', whiteSpace: 'nowrap' }}>{o.ship_date ? (() => { const days = daysRemaining(o.ship_date); const dl = daysLabel(days); return <div><div style={{ fontSize: 11, color: dateColor(o.ship_date), fontWeight: isOverdue ? 700 : 400 }}>{fmtDate(o.planned_date || o.ship_date)}</div>{dl && <div style={{ fontSize: 10, color: dl.color, fontWeight: dl.weight, marginTop: 1 }}>{dl.text}</div>}</div> })() : <span style={{ color: '#9ca3af' }}>—</span>}</td>
     if (key === 'placed') return <td style={{ padding: '9px 12px', borderBottom: '1px solid #f9fafb', fontSize: 11, color: '#9ca3af', whiteSpace: 'nowrap' }}>{o.po_date ? appFormatDate(o.po_date) : '—'}</td>
@@ -4321,7 +4324,6 @@ export default function Orders() {
                           <div style={{ ...statusBadgeStyle(o.status || 'Draft'), marginTop: 5 }}>
                             <span style={statusDotStyle(o.status || 'Draft')} />
                             <span>{o.status || 'Draft'}</span>
-                            {o.status_manual_override && <span style={{ fontSize: 9 }}>· Manual</span>}
                           </div>
                         </td>
                         <td style={{ padding: '9px 12px', borderBottom: '1px solid #f9fafb', whiteSpace: 'nowrap' }}>
