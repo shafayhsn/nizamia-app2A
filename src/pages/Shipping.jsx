@@ -70,14 +70,14 @@ function ShipmentStatusBadge({status}) {
   return <span style={{display:'inline-flex',alignItems:'center',gap:5,padding:'3px 9px',borderRadius:20,background,color,fontSize:11,fontWeight:700,whiteSpace:'nowrap'}}><span style={{width:6,height:6,borderRadius:10,background:'currentColor'}}/>{status||'—'}</span>
 }
 function ActionGroup({children}) {return <div className="shipping-action-group">{children}</div>}
-function MultiStatusFilter({options, selected, onChange}) {
+function ShippingMultiFilter({label = 'Status', options, selected, onChange}) {
   const [open,setOpen] = useState(false)
   const count=selected===null?options.length:selected.length
   const chosen=selected===null?options:selected
-  return <div className="shipping-status-filter" style={{position:'relative',minWidth:135,zIndex:open?120:1}}>
-    <button type="button" className="btn btn-secondary" style={{width:'100%',height:32,justifyContent:'space-between',whiteSpace:'nowrap'}} onClick={()=>setOpen(x=>!x)}>Status: {count===options.length?'All':count===0?'None':`${count} selected`} ▾</button>
-    {open && <div className="shipping-status-menu" style={{position:'absolute',top:36,right:0,zIndex:500,minWidth:210,background:'#fff',border:'1px solid #e5e7eb',boxShadow:'0 8px 28px #0002',borderRadius:8,padding:10}}>
-      <div style={{display:'flex',gap:5,marginBottom:8}}><button type="button" className="btn btn-secondary" style={{height:27,padding:'0 7px',fontSize:11}} onClick={()=>onChange([...options])}>Select All</button><button type="button" className="btn btn-secondary" style={{height:27,padding:'0 7px',fontSize:11}} onClick={()=>onChange([])}>Clear</button><button type="button" className="btn btn-primary" style={{height:27,padding:'0 8px',fontSize:11,marginLeft:'auto'}} onClick={()=>setOpen(false)}>Done</button></div>
+  return <div className="shipping-status-filter" style={{position:'relative',minWidth:label==='Buyer'?105:135,zIndex:open?120:1}}>
+    <button type="button" className="btn btn-secondary" style={{width:'100%',height:32,justifyContent:'space-between',whiteSpace:'nowrap'}} aria-expanded={open} onClick={()=>setOpen(x=>!x)}>{label}: {count===options.length?'All':count===0?'None':`${count} selected`} ▾</button>
+    {open && <div className="shipping-status-menu" style={{position:'absolute',top:36,right:0,zIndex:500,minWidth:210,maxHeight:300,overflowY:'auto',background:'#fff',border:'1px solid #e5e7eb',boxShadow:'0 8px 28px #0002',borderRadius:8,padding:10}}>
+      <div style={{display:'flex',gap:5,marginBottom:8}}><button type="button" className="btn btn-secondary" style={{height:27,padding:'0 7px',fontSize:11}} onClick={()=>onChange(null)}>Select All</button><button type="button" className="btn btn-secondary" style={{height:27,padding:'0 7px',fontSize:11}} onClick={()=>onChange([])}>Clear</button><button type="button" className="btn btn-primary" style={{height:27,padding:'0 8px',fontSize:11,marginLeft:'auto'}} onClick={()=>setOpen(false)}>Done</button></div>
       {options.map(st=><label key={st} style={{display:'flex',alignItems:'center',gap:8,padding:'5px 0',fontSize:12}}><input type="checkbox" checked={chosen.includes(st)} onChange={e=>onChange(e.target.checked?[...chosen,st]:chosen.filter(v=>v!==st))}/>{st}</label>)}
     </div>}
   </div>
@@ -568,6 +568,15 @@ function HistoricalShipmentModal({ shipments, draft, onClose, onDone }) {
   </div>
 }
 
+function shipmentBuyerNames(lines, sourceFor, historicalBuyer) {
+  const names = lines.map(line => sourceFor(line)?.buyer_name?.trim()).filter(Boolean)
+  return [...new Set(names.length ? names : [historicalBuyer?.trim()].filter(Boolean))].sort((a,b) => a.localeCompare(b))
+}
+
+function matchesBuyers(shipment, selected) {
+  return selected === null || shipment.buyerNames.some(buyer => selected.includes(buyer))
+}
+
 function ShipmentsTab({ shipments, shipmentLines, rows, orderRows, onRefresh, onEdit, onPastShipment, onNewDirect }) {
   const [search, setSearch] = useShippingFilterMemory('shipments.search','')
   const [groupBy, setGroupBy] = useShippingFilterMemory('shipments.group','none')
@@ -602,8 +611,11 @@ function ShipmentsTab({ shipments, shipmentLines, rows, orderRows, onRefresh, on
     const value=lines.length?lines.reduce((a,l)=>a+shipmentLineValue(l, lm(l), sourceFor(l)),0):num(meta.historical?.value)
     const qLabels=lines.map(l=>String(rowMap[l.queue_id]?.q_number || '').trim() || 'Nil')
     const qs=qLabels.length ? qLabels.join(', ') : (meta.historical?'Past shipment':'Nil')
-    return { ...s, status:meta.display_status || s.status, buyer:[...new Set(lines.map(l=>sourceFor(l)?.buyer_name).filter(Boolean))].join(', ') || meta.historical?.buyer || '—', qty, cartons, cbm, value, qs, lineCount:lines.length, currency:meta.currency || lines.map(l=>sourceFor(l)?.currency).find(Boolean) || 'USD', container_no:firstNonEmpty(s.container_no, s.container_number, meta.container_no), booking_ref:firstNonEmpty(s.cro_lp_no, s.booking_ref, s.booking_no, meta.cro_lp_no), tracking_url:firstNonEmpty(s.tracking_url, meta.tracking_url), tracking:trackingDays(meta.historical?.revised_eta || s.eta, meta.display_status || s.status) }
+    const buyerNames = shipmentBuyerNames(lines, sourceFor, meta.historical?.buyer)
+    return { ...s, status:meta.display_status || s.status, buyerNames, buyer:buyerNames.join(', ') || '—', qty, cartons, cbm, value, qs, lineCount:lines.length, currency:meta.currency || lines.map(l=>sourceFor(l)?.currency).find(Boolean) || 'USD', container_no:firstNonEmpty(s.container_no, s.container_number, meta.container_no), booking_ref:firstNonEmpty(s.cro_lp_no, s.booking_ref, s.booking_no, meta.cro_lp_no), tracking_url:firstNonEmpty(s.tracking_url, meta.tracking_url), tracking:trackingDays(meta.historical?.revised_eta || s.eta, meta.display_status || s.status) }
   })
+  const [filterBuyer, setFilterBuyer] = useState(null)
+  const buyerOptions = [...new Set(data.flatMap(s => s.buyerNames))].sort((a,b) => a.localeCompare(b))
   const statuses = [...new Set([...SHIPMENT_STATUSES,...data.map(s=>s.status).filter(Boolean)])]
   const visibleKeys = colOrder.filter(k => visibleCols[k] && k!=='status')
   const [weekStart, weekEnd] = weekBounds()
@@ -612,7 +624,7 @@ function ShipmentsTab({ shipments, shipmentLines, rows, orderRows, onRefresh, on
     const q = search.toLowerCase()
     return data.filter(s => {
       const hay = [s.shipment_no, s.container_no, s.booking_ref, s.qs, s.buyer, s.status].join(' ').toLowerCase()
-      return (!q || hay.includes(q)) && ((!filterStatus || filterStatus.includes(s.status)))
+      return (!q || hay.includes(q)) && (!filterStatus || filterStatus.includes(s.status)) && matchesBuyers(s, filterBuyer)
     }).sort((a,b) => {
       const numeric = ['qty','cartons','cbm','value'].includes(sort.col)
       const shipSortValue = x => sort.col==='queues'?x.qs:sort.col==='tracking'?(x.eta||''):sort.col==='status'?x.status:x[sort.col]
@@ -621,7 +633,7 @@ function ShipmentsTab({ shipments, shipmentLines, rows, orderRows, onRefresh, on
       const cmp = numeric ? av - bv : av.localeCompare(bv, undefined, { numeric:true })
       return sort.dir === 'asc' ? cmp : -cmp
     })
-  }, [data, search, filterStatus, sort])
+  }, [data, search, filterStatus, filterBuyer, sort])
   const displayRows = useMemo(() => {
     if (groupBy === 'none') return filtered.map(s => ({ type:'shipment', s }))
     const groups = {}, out = []
@@ -695,9 +707,10 @@ function ShipmentsTab({ shipments, shipmentLines, rows, orderRows, onRefresh, on
     </div>
     <div style={{ padding:'8px 24px', borderBottom:'1px solid #f3f4f6', display:'flex', alignItems:'center', gap:8, flexShrink:0, overflow:'visible' }}>
       <div style={{ position:'relative', width:220, flex:'0 1 220px', minWidth:170 }}><Search size={13} style={{ position:'absolute', left:9, top:'50%', transform:'translateY(-50%)', color:'#9ca3af' }} /><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search shipment, container, booking..." style={{ ...inputStyle, paddingLeft:28, background:'#fafafa' }} /></div>
-      <select value={groupBy} onChange={e=>setGroupBy(e.target.value)} style={{...inputStyle,width:170,flex:'0 1 170px'}}><option value="none">☰ No Group</option><option value="status">☰ By Status</option><option value="shipment_date">☰ By Ship Date</option><option value="container_no">☰ By Container</option></select>
+      <select value={groupBy} onChange={e=>setGroupBy(e.target.value)} style={{...inputStyle,width:170,flex:'0 1 170px'}}><option value="none">☰ No Group</option><option value="status">☰ By Status</option><option value="shipment_date">☰ By Ship Date</option><option value="container_no">☰ By Container</option><option value="buyer">☰ By Buyer</option></select>
       <select value={`${sort.col}:${sort.dir}`} onChange={e=>{ const [col,dir]=e.target.value.split(':'); setSort({col,dir}) }} style={{...inputStyle,width:180,flex:'0 1 180px'}}><option value="shipment_date:desc">⇅ Ship Date New → Old</option><option value="shipment_date:asc">⇅ Ship Date Old → New</option><option value="shipment_no:asc">⇅ Shipment # Asc</option><option value="shipment_no:desc">⇅ Shipment # Desc</option><option value="qty:desc">⇅ Qty High → Low</option><option value="eta:asc">⇅ ETA Asc</option></select>
-      <MultiStatusFilter options={statuses} selected={filterStatus} onChange={setFilterStatus}/>
+      <ShippingMultiFilter label="Buyer" options={buyerOptions} selected={filterBuyer} onChange={setFilterBuyer}/>
+      <ShippingMultiFilter options={statuses} selected={filterStatus} onChange={setFilterStatus}/>
       <div style={{ marginLeft:'auto', display:'flex', alignItems:'center', gap:6, flexShrink:0 }}>
         <span style={{ fontSize:11, color:'#6b7280', fontWeight:700 }}>{selectedShipmentIds.size} selected</span>
         <ActionGroup><button className="shipping-action-button" style={actionBtnStyle} disabled={!selectedShipments.length} onClick={()=>setShowStatusDialog(true)} title="Change Status"><RefreshCcw size={16}/></button><button className="shipping-action-button" style={actionBtnStyle} disabled={selectedShipments.length!==1} onClick={editSelected} title="Edit Shipment"><Edit3 size={14}/></button></ActionGroup>
@@ -922,10 +935,10 @@ function PaymentsTab({ shipments, shipmentLines, rows, orderRows, isAdmin=false 
     const valueFromLines = lines.reduce((sum, line) => sum + shipmentLineValue(line, lm(line), sourceFor(line)), 0)
     const value = meta.historical?.value !== undefined && meta.historical?.value !== null && meta.historical?.value !== '' ? num(meta.historical.value) : valueFromLines
     const purchaseTaxPkr = lines.reduce((a,l)=>{ const q=sourceFor(l)||{}; const shipQty=num(firstNonEmpty(l.shipped_qty,l.ship_qty,lm(l).qty)); const ratio=num(q.qty)?shipQty/num(q.qty):1; return a + (num(q.purchase_tax_pkr)*ratio) },0)
-    const buyers = [...new Set(lines.map(l=>sourceFor(l)?.buyer_name).filter(Boolean))]
+    const buyerNames = shipmentBuyerNames(lines, sourceFor, meta.historical?.buyer)
     const currency = meta.currency || lines.map(l=>sourceFor(l)?.currency).find(Boolean) || 'USD'
     const terms = lines.map(l=>sourceFor(l)?.buyer_payment_terms_days).find(v=>num(v)>0) || 0
-    return { ...s, buyer: buyers.join(', ') || meta.historical?.buyer || '—', ship_date:s.shipment_date, qty, value, currency, buyer_payment_terms_days:terms, purchase_tax_pkr:purchaseTaxPkr }
+    return { ...s, buyerNames, buyer: buyerNames.join(', ') || '—', ship_date:s.shipment_date, qty, value, currency, buyer_payment_terms_days:terms, purchase_tax_pkr:purchaseTaxPkr }
   })
   const data = baseData.map(s => {
     const historical=shipmentMeta(s).historical
@@ -952,6 +965,8 @@ function PaymentsTab({ shipments, shipmentLines, rows, orderRows, isAdmin=false 
     row.payment_status = paymentStatus(row)
     return row
   })
+  const [filterBuyer, setFilterBuyer] = useState(null)
+  const buyerOptions = [...new Set(data.flatMap(s => s.buyerNames))].sort((a,b) => a.localeCompare(b))
   const statuses = PAYMENT_STATUSES // Financial states are validated; custom colours/labels do not bypass settlement rules
   const isOverduePayment = (s) => s.payment_status === 'Overdue'
   const visibleKeys = colOrder.filter(k => visibleCols[k] && k!=='status')
@@ -966,7 +981,7 @@ function PaymentsTab({ shipments, shipmentLines, rows, orderRows, isAdmin=false 
         || (quickFilter === 'month' && dateInRange(s.buyer_due_date, monthStart, monthEnd))
         || (quickFilter === 'overdue' && s.payment_status === 'Overdue')
         || (quickFilter === 'completed' && s.payment_status === 'Settled')
-      return (!q || hay.includes(q)) && (!filterStatus || filterStatus.includes(s.payment_status)) && quickOk
+      return (!q || hay.includes(q)) && (!filterStatus || filterStatus.includes(s.payment_status)) && matchesBuyers(s, filterBuyer) && quickOk
     }).sort((a,b) => {
       const numeric = ['qty','invoice_value','received_pkr','fx_diff','tax_refund','rebate','net_pending'].includes(sort.col)
       const get = (x) => sort.col==='invoice_value'?x.value:sort.col==='rebate'?(x.refund_eligible?x.rebate_expected_amount:-1):sort.col==='tax_refund'?(x.refund_eligible?x.tax_expected_amount:-1):sort.col==='status'?x.payment_status:x[sort.col]
@@ -975,7 +990,7 @@ function PaymentsTab({ shipments, shipmentLines, rows, orderRows, isAdmin=false 
       const cmp = numeric ? av - bv : av.localeCompare(bv, undefined, { numeric:true })
       return sort.dir === 'asc' ? cmp : -cmp
     })
-  }, [data, search, filterStatus, sort])
+  }, [data, search, filterStatus, filterBuyer, quickFilter, sort])
   const displayRows = useMemo(() => {
     if (groupBy === 'none') return filtered.map(s => ({ type:'payment', s }))
     const groups={}, out=[]
@@ -1065,7 +1080,8 @@ function PaymentsTab({ shipments, shipmentLines, rows, orderRows, isAdmin=false 
       <div style={{ position:'relative', width:220, flex:'0 1 220px', minWidth:170 }}><Search size={13} style={{ position:'absolute', left:9, top:'50%', transform:'translateY(-50%)', color:'#9ca3af' }} /><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search shipment, buyer..." style={{ ...inputStyle, width:'100%', minWidth:0, paddingLeft:28, background:'#fafafa' }} /></div>
       <select value={groupBy} onChange={e=>setGroupBy(e.target.value)} style={{ ...inputStyle, width:170, flex:'0 1 170px', minWidth:130 }}><option value="none">☰ No Group</option><option value="status">☰ By Status</option><option value="buyer">☰ By Buyer</option></select>
       <select value={`${sort.col}:${sort.dir}`} onChange={e=>{ const [col,dir]=e.target.value.split(':'); setSort({col,dir}) }} style={{ ...inputStyle, width:180, flex:'0 1 180px', minWidth:140 }}><option value="buyer_due_date:asc">⇅ Due Soon First</option><option value="buyer_due_date:desc">⇅ Due Later First</option><option value="invoice_value:desc">⇅ Value High → Low</option><option value="ship_date:desc">⇅ Ship Date New → Old</option><option value="net_pending:desc">⇅ Pending High → Low</option></select>
-      <MultiStatusFilter options={statuses} selected={filterStatus} onChange={setFilterStatus}/>
+      <ShippingMultiFilter label="Buyer" options={buyerOptions} selected={filterBuyer} onChange={setFilterBuyer}/>
+      <ShippingMultiFilter options={statuses} selected={filterStatus} onChange={setFilterStatus}/>
       <div style={{ display:'flex', alignItems:'center', justifyContent:'flex-end', gap:6, marginLeft:'auto', flexShrink:0, whiteSpace:'nowrap' }}><span style={{fontSize:11,color:'#6b7280',fontWeight:700}}>{selectedIds.size} selected</span>
         <ActionGroup><button className="shipping-action-button" style={actionBtnStyle} disabled={!selected.length} onClick={()=>setShowPaymentStatus(true)} title="Change Status"><RefreshCcw size={16}/></button></ActionGroup>
         <ActionGroup><button className="shipping-action-button" style={actionBtnStyle} onClick={()=>printList(selected.length?selected:filtered)} title="Print"><Printer size={14}/></button><button className="shipping-action-button" style={actionBtnStyle} onClick={()=>exportCSV(selected.length?selected:filtered)} title="Export"><Download size={14}/></button></ActionGroup>
