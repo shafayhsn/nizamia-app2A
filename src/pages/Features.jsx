@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { can } from '../lib/permissions'
 import { useAuth } from '../lib/authContext'
 import { useNavigate } from 'react-router-dom'
-import { Calculator, Truck, Layers, Activity, Tag, Box, Scale, Palette, BookImage, BookOpen, ShieldCheck, X, Construction } from 'lucide-react'
+import { Calculator, Truck, Layers, Activity, Tag, Box, Scale, Palette, BookImage, BookOpen, ShieldCheck, X, Construction, Barcode } from 'lucide-react'
 import { ThreadCalc, CBMCalc, GSMFinder, PantoneConverter } from '../components/tools/ToolsTray'
 import FeatureResource from '../components/tools/FeatureResource'
 import CreateParcelFeature from '../components/tools/CreateParcelFeature'
@@ -23,6 +23,7 @@ const FEATURES = [
   {id:'gsm',label:'Fabric Construction Finder',icon:Scale,color:'#dc2626',ready:true},
   {id:'pantone',label:'Shade Finder',icon:Palette,color:'#e11d48',ready:true},
   {id:'catalogue',label:'Catalogue Maker',icon:BookImage,color:'#d97706',ready:true},
+  {id:'barcodes-labels',label:'Barcodes & Labels',icon:Barcode,color:'#2563eb',ready:false},
 ]
 const COMPONENTS={thread:SewingThreadTool,cbm:CBMCalc,gsm:FabricConstructionFinder,pantone:ShadeFinder,accessories:TrimsCalculator,fabric:FabricConsumption}
 function SewingThreadTool(){const [mode,setMode]=useState('smart');useEffect(()=>{const h=e=>setMode(e.detail);window.addEventListener('nizamia:thread-mode',h);return()=>window.removeEventListener('nizamia:thread-mode',h)},[]);return <div style={{height:'100%',display:'flex',flexDirection:'column',minHeight:0}}><div style={{flex:1,minHeight:0,overflowY:mode==='manual'?'auto':'hidden'}}>{mode==='manual'?<ThreadCalc/>:<SewingThreadSmart/>}</div></div>}
