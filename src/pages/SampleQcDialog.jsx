@@ -1,9 +1,14 @@
 import React, { useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { readMeasurementChart, sizeKey } from '../lib/qcSpec'
+import { parseCommentPages, withCommentPdf } from '../lib/commentPdf'
+import { readQcPdfPages } from '../lib/qcPdfSpec'
 import { buildQcPdf } from '../lib/sampleQcPdf'
 
 export default function SampleQcDialog({ samples, username, onClose }) {
+  const [pdf,setPdf] = useState(null)
+  const [range,setRange] = useState('')
+  const [pdfChart,setPdfChart] = useState(null)
   const [sheets,setSheets] = useState([])
   const [sheetName,setSheetName] = useState('')
   const [assignments,setAssignments] = useState({})
@@ -17,7 +22,7 @@ export default function SampleQcDialog({ samples, username, onClose }) {
     if(!sheet)return {}
     try{return { chart:readMeasurementChart(sheet.rows) }}catch(e){return { error:e.message }}
   },[sheets,sheetName])
-  const chart=parsed.chart
+  const chart=pdfChart||parsed.chart
   const chosenUnit=unit||chart?.unit||''
   const assignedSize=sample=>{
     const saved=assignments[sample.id]
@@ -33,16 +38,33 @@ export default function SampleQcDialog({ samples, username, onClose }) {
   const preview=reports.find(item=>item.sample.id===previewId)
   async function upload(file) {
     const current=++request.current
+    setPdf(null);setRange('');setPdfChart(null)
     setSheets([]);setSheetName('');setAssignments({});setUnit('');setError('')
     if(!file){setBusy(false);return}
     setBusy(true)
     try {
+      if (/\.pdf$/i.test(file.name)||file.type==='application/pdf') {
+        const count=await withCommentPdf(file,doc=>doc.numPages)
+        if(current===request.current)setPdf({file,count})
+        if(current===request.current&&count===1)setRange('1')
+        return
+      }
       const xlsx=await import('xlsx')
       const workbook=xlsx.read(await file.arrayBuffer(),{type:'array'})
       if(current!==request.current)return
       setSheets(workbook.SheetNames.map(name=>({name,rows:xlsx.utils.sheet_to_json(workbook.Sheets[name],{header:1,raw:false,defval:''})})))
       if(workbook.SheetNames.length===1)setSheetName(workbook.SheetNames[0])
-    }catch(e){if(current===request.current)setError(e.message||'Could not open the Excel file.')}
+    }catch(e){if(current===request.current)setError(e.message||'Could not open the specification file.')}
+    finally{if(current===request.current)setBusy(false)}
+  }
+  async function extractPages() {
+    const current=++request.current
+    setBusy(true);setError('');setPdfChart(null);setAssignments({});setUnit('')
+    try {
+      const pages=parseCommentPages(range,pdf.count)
+      const result=await withCommentPdf(pdf.file,doc=>readQcPdfPages(doc,pages))
+      if(current===request.current)setPdfChart({...result,specRef:pdf.file.name+' · '+range.trim()})
+    }catch(e){if(current===request.current)setError(e.message||'Could not read PDF measurements.')}
     finally{if(current===request.current)setBusy(false)}
   }
   async function download() {
@@ -62,7 +84,15 @@ export default function SampleQcDialog({ samples, username, onClose }) {
     <section role="dialog" aria-modal="true" aria-labelledby="sample-qc-title" style={{background:'#fff',borderRadius:12,width:'min(760px,100%)',maxHeight:'90vh',display:'flex',flexDirection:'column'}}>
       <header style={{padding:'18px 22px',borderBottom:'1px solid #e5e7eb'}}><h3 id="sample-qc-title" style={{margin:0}}>Generate QC Sheet</h3></header>
       <div style={{padding:'18px 22px',overflow:'auto',display:'grid',gap:12}}>
-        <label>Buyer measurement spec <input style={{display:'block',marginTop:6}} type="file" accept=".xlsx,.xls,.xlsm" onChange={e=>upload(e.target.files[0])}/></label>
+        <label>Buyer measurement spec <input style={{display:'block',marginTop:6}} type="file" accept=".xlsx,.xls,.xlsm,.pdf" onChange={e=>upload(e.target.files[0])}/></label>
+        {pdf&&<div style={{display:'flex',alignItems:'end',gap:8,flexWrap:'wrap'}}>
+          <label>Page or page range ({pdf.count} pages)
+            <input style={{display:'block',marginTop:5}} value={range} disabled={busy} placeholder="e.g. 12–13"
+              onChange={e=>{setRange(e.target.value);setPdfChart(null);setError('')}}/>
+          </label>
+          <button className="btn btn-secondary" disabled={busy||!range.trim()} onClick={extractPages}>{busy?'Reading…':'Read Pages'}</button>
+        </div>}
+        {pdfChart?.emptyPages.length>0&&<div role="status">No measurement rows found on PDF pages {pdfChart.emptyPages.join(', ')}.</div>}
         {sheets.length>0&&<label>Measurement sheet <select value={sheetName} onChange={e=>{setSheetName(e.target.value);setAssignments({});setUnit('');setError('')}}>
           <option value="">Select sheet</option>{sheets.map(sheet=><option key={sheet.name}>{sheet.name}</option>)}
         </select></label>}

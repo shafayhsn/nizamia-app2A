@@ -7,13 +7,14 @@ export const sizeKey = value => normalize(value)
 
 const measurementHeader = /\b(?:measurement points?|points? of measure(?:ment)?|measurement description|pom description|description)\b/
 const sizeHeader = /^(?:(?:size\s+)?\d{1,2}(?:\s*[/-]\s*\d{1,2})?\s*(?:years?|yrs?|y|months?|mos?|m)?|xxs|xs|s|m|l|xl|xxl|\d[xX]l)(?:\s*\((?:cm|in|inch(?:es)?)\))?$/i
+export const isSpecSizeHeader = value => sizeHeader.test(clean(value)) || /^\d{1,2}T$/i.test(clean(value))
 const unitKey = value => /\bcm\b|centimet/i.test(value) ? 'cm' : /\binches?\b|\(in\)/i.test(value) ? 'in' : ''
 
 export function readMeasurementChart(rows) {
   const candidates = rows.map((row, index) => {
     const description = row.findIndex(value => measurementHeader.test(normalize(value)))
     if (description < 0) return null
-    const sizes = row.flatMap((value, column) => sizeHeader.test(clean(value)) && column > description ? [{ label:clean(value), column }] : [])
+    const sizes = row.flatMap((value, column) => isSpecSizeHeader(value) && column > description ? [{ label:clean(value), column }] : [])
     if (!sizes.length) return null
     const code = row.findIndex(value => /^(pom|code|ref|p\.?o\.?m\.?)$/.test(normalize(value)))
     const tolerance = row.findIndex(value => /^(tol\b|tolerance\b)/.test(normalize(value)))
