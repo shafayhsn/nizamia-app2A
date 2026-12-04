@@ -531,7 +531,7 @@ export default function SamplingApprovals() {
   async function load(isCurrent) {
     const [{ data: s }, { data: o }, { data: b }, {data: bom}, {data: blocks}, {data: comments}, {data: parcels}] = await Promise.all([
       supabase.from('samples').select('*').order('created_at', { ascending:false }),
-      supabase.from('orders').select('id,buyer_id,buyer_name,job_number,style_number,description,factory_ref,merchandiser_name,style_image_url').order('created_at', { ascending:false }),
+      supabase.from('orders').select('id,buyer_id,buyer_name,job_number,style_number,description,factory_ref,merchandiser_name,style_image_url,po_number,store_name,brand_name').order('created_at', { ascending:false }),
       supabase.from('buyers').select('*').order('name'),
       supabase.from('bom_items').select('*').order('sort_order'),
       supabase.from('fitting_blocks').select('*').order('sort_order'),
