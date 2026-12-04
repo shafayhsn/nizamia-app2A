@@ -1,8 +1,8 @@
-name: Package NZOS 1.1.19 desktop checkpoint
+name: Package NZOS 1.1.20 desktop checkpoint
 
 on:
   push:
-    branches: ['release/desktop-1.1.19']
+    branches: ['release/desktop-1.1.20']
   workflow_dispatch:
 
 permissions:
@@ -16,7 +16,7 @@ env:
   # The live desktop window follows the hosted app. Keep the local React
   # fallback and SQLite bridge together at the verified desktop source revision.
   DESKTOP_SOURCE: ${{ github.sha }}
-  NZOS_VERSION: '1.1.19'
+  NZOS_VERSION: '1.1.20'
 
 jobs:
   web:
@@ -62,7 +62,7 @@ jobs:
       - run: npm install --no-audit --no-fund
         working-directory: desktop
       - name: Test the update picker, offline workspace and feature access
-        run: node --test desktop/localDesktopAuth.test.cjs desktop/snapshotDownloadClient.test.cjs desktop/teamRole.test.mjs desktop/desktopUpdates.test.cjs desktop/windowsInstaller.test.cjs desktop/desktopOrderNoteRoundTrip.test.cjs desktop/desktopSyncLoop.test.cjs server/fulfillment.test.cjs server/hrAttendance.test.cjs tests/page-visibility.test.mjs
+        run: node --test desktop/shippingParity.test.cjs desktop/localDesktopAuth.test.cjs desktop/snapshotDownloadClient.test.cjs desktop/teamRole.test.mjs desktop/desktopUpdates.test.cjs desktop/windowsInstaller.test.cjs desktop/desktopOrderNoteRoundTrip.test.cjs desktop/desktopSyncLoop.test.cjs server/fulfillment.test.cjs server/hrAttendance.test.cjs tests/page-visibility.test.mjs
       - name: Build the packaged desktop screens
         run: npm run build
         env:
@@ -93,7 +93,7 @@ jobs:
 
   publish:
     needs: desktop
-    if: github.ref == 'refs/heads/release/desktop-1.1.19'
+    if: github.ref == 'refs/heads/release/desktop-1.1.20'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -123,7 +123,7 @@ jobs:
             exit 0
           else
             gh release create "$tag" --target "$GITHUB_SHA" --draft --title "NZOS $NZOS_VERSION" \
-              --notes "Intel Mac and Windows x64 packages for web checkpoint 4d9eb3d0. The packaged offline workspace uses desktop source $DESKTOP_SOURCE. Offline booking and shipment creation uses manually entered references. Record booking shortages in the web app. Store Receipts, Work Order Tracking and HR & Attendance require an online connection." \
+              --notes "Intel Mac and Windows x64 packages for web checkpoint 4d9eb3d0. The packaged offline workspace uses desktop source $DESKTOP_SOURCE. Booking and shipment numbers are assigned when offline records sync. Short shipments can be queued offline. Store Receipts, Work Order Tracking and HR & Attendance require an online connection." \
               "$mac" "$mac.sha256" "$windows" "$windows.sha256"
           fi
           gh release edit "$tag" --draft=false --latest

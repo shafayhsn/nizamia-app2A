@@ -14,9 +14,30 @@ function build(input,rows,stamp){
  const {kind,action,id}=input
  if(!['save','delete'].includes(action)||id&&!uuid.test(id)||action==='delete'&&!id)throw Error('Invalid operation.')
  const edits=[],dependencies=[],target=id||randomUUID()
- const write=(table,before,after)=>edits.push({table,id:keyOf(table,after||before),before:before||null,after:after||null})
+ const write=(table,before,after,ignore=[])=>edits.push({table,id:keyOf(table,after||before),before:before||null,after:after||null,ignore})
  const find=(table,id)=>rows(table).find(row=>keyOf(table,row)===id)
  const result=(table,payload,expected,resultId=target)=>({table,payload,expected,target:resultId,edits,dependencies})
+ if(kind==='booking'&&input.shortage){
+  const booking=find('shipping_bookings',target)
+  const {lines,reason}=input.shortage
+  if(action!=='save'||!booking||['Draft','Cancelled'].includes(booking.status)||typeof reason!=='string'||!reason.trim()||reason.length>2000||
+    !Array.isArray(lines)||!lines.length||lines.length>300||new Set(lines.map(line=>line.id)).size!==lines.length)
+   throw Error('Select a shipped booking and enter the short quantities and reason.')
+  const allocations=rows('shipping_booking_shipments')
+  const bookedLines=rows('shipping_booking_lines').filter(line=>line.booking_id===target)
+  const shipped=line=>allocations.filter(row=>row.booking_line_id===line.id).reduce((sum,row)=>sum+Number(row.qty),0)
+  if(!bookedLines.some(line=>shipped(line)>0))throw Error('Select a booking with a recorded shipment.')
+  for(const entry of lines){
+   const line=bookedLines.find(line=>line.id===entry.id)
+   const previous=Number(line?.short_qty||0)
+   if(!line||entry.previous!==previous||!Number.isSafeInteger(entry.qty)||entry.qty<=0||entry.qty>Number(line.qty)-shipped(line)-previous)
+    throw Error('The short quantity exceeds the pending balance or the line changed.')
+   const short_reason=[line.short_reason,entry.qty+' pcs: '+reason.trim()].filter(Boolean).join('\n')
+   write('shipping_booking_lines',line,{...line,short_qty:previous+entry.qty,short_reason})
+  }
+  dependencies.push(['shipping_bookings',target])
+  return result('shipping_bookings',{shortage:{lines,reason:reason.trim()}},{})
+ }
  if(kind==='batch'){
   const {orderIds,name,batchId}=input
   if(action!=='save'||!Array.isArray(orderIds)||!orderIds.length||orderIds.length>200||
@@ -77,6 +98,8 @@ function build(input,rows,stamp){
  const proposed=input.header||{}
  const header=select(proposed,fields.filter(field=>Object.hasOwn(proposed,field)))
  for(const key of [date,'etd','eta'])if(header[key]==='')header[key]=null
+ const automaticNumber=!before&&input.mode!=='historical'&&!String(header[number]||'').trim()
+ if(automaticNumber)header[number]='Pending-'+target
  if(typeof header[number]!=='string'||!header[number].trim()||!/^\d{4}-\d{2}-\d{2}$/.test(header[date]||''))
   throw Error('Enter a document number and date.')
  header[number]=header[number].trim()
@@ -102,7 +125,7 @@ function build(input,rows,stamp){
    const allocated=linked.filter(row=>row.booking_line_id===next.id).reduce((total,row)=>total+Number(row.qty),0)
    const reserved=rows(lineTable).filter(row=>row.booking_id!==target&&source(row)===reference&&find(table,row.booking_id)?.status!=='Cancelled')
     .reduce((total,row)=>total+Number(row.qty),0)
-   if(qty<allocated||header.status==='Cancelled'&&allocated||header.status!=='Cancelled'&&qty+reserved>Number(queue?.qty??order.total_qty))
+   if(qty<allocated+Number(old?.short_qty||0)||header.status==='Cancelled'&&allocated||header.status!=='Cancelled'&&qty+reserved>Number(queue?.qty??order.total_qty))
     throw Error('Booking quantity exceeds the available balance.')
   }else{
    const shipped=rows(lineTable).filter(row=>row.shipment_id!==target&&(queue?row.queue_id===queue.id:row.order_id===order.id))
@@ -113,7 +136,7 @@ function build(input,rows,stamp){
     const booking=find('shipping_booking_lines',line.booking_line_id)
     const allocated=allocations.filter(row=>row.booking_line_id===line.booking_line_id).reduce((total,row)=>total+Number(row.qty),0)
     if(!booking||booking.order_id!==order.id||booking.queue_id!==next.queue_id||
-      find('shipping_bookings',booking.booking_id)?.status==='Cancelled'||qty+allocated>Number(booking.qty))
+      find('shipping_bookings',booking.booking_id)?.status==='Cancelled'||qty+allocated+Number(booking.short_qty||0)>Number(booking.qty))
      throw Error('Shipment quantity exceeds the booking balance.')
     dependencies.push(['shipping_bookings',booking.booking_id])
     const allocation={id:randomUUID(),shipment_id:target,booking_line_id:booking.id,qty}
@@ -138,7 +161,7 @@ function build(input,rows,stamp){
   payment={id:randomUUID(),shipment_id:target,payload:input.payment}
   write('payment_settlements',null,{...payment,updated_at:stamp})
  }
- write(table,before,{...before,...header,id:target,created_at:before?.created_at||stamp})
+ write(table,before,{...before,...header,id:target,created_at:before?.created_at||stamp},automaticNumber?[number]:[])
  return result(table,{header,lines,mode,allocations:nextAllocations,close,...(payment?{payment}:{})},
   {...expected,header:before?select(before,Object.keys(header)):null})
 }
