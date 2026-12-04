@@ -239,6 +239,7 @@ export default function Parcels() {
   const [statusMenu,setStatusMenu]=useState(false)
   const [statusMenuPos,setStatusMenuPos]=useState({top:0,right:0})
   const [sortBy,setSortBy]=useState(()=>readPrefs().sortBy||'date-desc')
+  const [sampleGroupBy, setSampleGroupBy] = useState(() => readPrefs().sampleGroupBy || 'none')
   const [groupBy,setGroupBy]=useState(()=>readPrefs().groupBy||'none')
   const [statusFilter,setStatusFilter]=useState(()=>readPrefs().statusFilter||'All')
   const [customerFilter,setCustomerFilter]=useState(()=>readPrefs().customerFilter||'All')
@@ -260,7 +261,7 @@ export default function Parcels() {
   const [selectedSamples, setSelectedSamples] = useState([])
 
   useEffect(() => { load() }, [])
-  useEffect(()=>{try{sessionStorage.setItem(PREF_KEY,JSON.stringify({sortBy,groupBy,statusFilter,customerFilter,periodFilter}))}catch{}},[sortBy,groupBy,statusFilter,customerFilter,periodFilter])
+  useEffect(()=>{try{sessionStorage.setItem(PREF_KEY,JSON.stringify({sortBy,groupBy,sampleGroupBy,statusFilter,customerFilter,periodFilter}))}catch{}},[sortBy,groupBy,sampleGroupBy,statusFilter,customerFilter,periodFilter])
 
   async function load() {
     const [{ data: s,error:sampleError }, { data: o }, { data: b }, { data: dbParcels,error:parcelError }] = await Promise.all([
@@ -358,6 +359,15 @@ export default function Parcels() {
     return [...groups.entries()]
   },[shownParcels,groupBy,parcelCustomers])
   const shownSamples = availableSamples.filter(r => !search || [r.sample.sample_number,r.order.buyer_name,r.order.job_number,r.order.style_number,r.sample.sample_type].some(v=>String(v||'').toLowerCase().includes(search.toLowerCase())))
+  const groupedSamples = new Map()
+  for (const row of shownSamples) {
+    const key = sampleGroupBy === 'style' ? row.order.style_number || 'No style #'
+      : sampleGroupBy === 'type' ? row.sample.sample_type || 'No sample type'
+      : sampleGroupBy === 'buyer' ? row.order.buyer_name || buyerMap[row.order.buyer_id]?.name || 'No buyer'
+      : ''
+    if (!groupedSamples.has(key)) groupedSamples.set(key, [])
+    groupedSamples.get(key).push(row)
+  }
 
   async function patchParcel(parcelId,patch) {
     const old=parcels.find(p=>p.id===parcelId)
@@ -593,7 +603,9 @@ export default function Parcels() {
         <select aria-label="Filter customer" style={{...inp,width:145}} value={customerFilter} onChange={e=>setCustomerFilter(e.target.value)}><option value="All">All Customers</option>{customerOptions.map(x=><option key={x} value={x}>{x}</option>)}</select>
         <select aria-label="Filter dispatch period" style={{...inp,width:140}} value={periodFilter} onChange={e=>setPeriodFilter(e.target.value)}>{['All','This Month','Last Month','This Year'].map(x=><option key={x} value={x}>{x==='All'?'All Dates':x}</option>)}</select>
         <select aria-label="Sort parcels" style={{...inp,width:150}} value={sortBy} onChange={e=>setSortBy(e.target.value)}><option value="date-desc">Newest Dispatch</option><option value="date-asc">Oldest Dispatch</option><option value="id-asc">Parcel # Asc</option><option value="id-desc">Parcel # Desc</option><option value="courier">Courier</option><option value="status">Status</option></select>
-        <select aria-label="Group parcels" style={{...inp,width:140}} value={groupBy} onChange={e=>setGroupBy(e.target.value)}><option value="none">No Grouping</option><option value="status">By Status</option><option value="courier">By Courier</option><option value="month">By Month</option><option value="customer">By Customer</option></select>
+        {tab === 'ready' ? <select aria-label="Group ready samples" style={{...inp,width:140}} value={sampleGroupBy} onChange={e=>setSampleGroupBy(e.target.value)}>
+          <option value="none">No Grouping</option><option value="style">By Style #</option><option value="type">By Sample Type</option><option value="buyer">By Buyer</option>
+        </select> : <select aria-label="Group parcels" style={{...inp,width:140}} value={groupBy} onChange={e=>setGroupBy(e.target.value)}><option value="none">No Grouping</option><option value="status">By Status</option><option value="courier">By Courier</option><option value="month">By Month</option><option value="customer">By Customer</option></select>}
         <div style={{marginLeft:'auto',display:'flex',gap:5,alignItems:'center'}}>
           <button style={btn} title="Edit selected parcel" disabled={busy||selectedParcels.length!==1} onClick={()=>setEditing(parcels.find(p=>p.id===selectedParcels[0]))}><Pencil size={15}/></button>
           <button style={btn} title="Delete selected parcels" disabled={busy||!selectedParcels.length} onClick={deleteSelected}><Trash2 size={15} color="#dc2626"/></button>
@@ -604,7 +616,10 @@ export default function Parcels() {
       <div className="table-wrap" style={{flex:1,minHeight:0,overflow:'auto',padding:'0 24px'}}>
         {tab==='ready' && <>
           <table style={{width:'100%'}}><thead><tr><th style={{width:34}}><input type="checkbox" checked={shownSamples.length>0&&shownSamples.every(r=>selectedSamples.includes(r.sampleId))} onChange={e=>setSelectedSamples(e.target.checked?shownSamples.map(r=>r.sampleId):[])}/></th><th>SAM # / Ref</th><th>Customer</th><th>Job #</th><th>Style #</th><th>Type / Ver.</th><th>Wash Colour</th><th>Sample Size</th><th>Qty</th><th>Ready Date</th></tr></thead><tbody>
-            {shownSamples.map(r=><tr key={r.sampleId}><td><input type="checkbox" checked={selectedSamples.includes(r.sampleId)} onChange={e=>setSelectedSamples(v=>e.target.checked?[...v,r.sampleId]:v.filter(x=>x!==r.sampleId))}/></td><td style={{fontWeight:700}}>{r.sample.sample_number||'—'}</td><td>{r.order.buyer_name||'—'}</td><td>{r.order.job_number||'—'}</td><td>{r.order.style_number||'—'}</td><td>{r.sample.sample_type||'—'} / {r.meta.version||'V1'}</td><td>{sampleWashColour(r.sample,r.meta)}</td><td>{sampleSizeLabel(r.sample,r.meta)}</td><td>{r.sample.req_pcs||0}</td><td>{formatDate(r.sample.stage_dates?.Ready||r.meta.stageDates?.Ready||r.sample.ready_at||r.meta.readyAt)||'—'}</td></tr>)}
+            {[...groupedSamples].map(([group, groupRows]) => <React.Fragment key={group}>
+              {group && <tr><td colSpan={10} style={{background:'#eef6fd',fontWeight:700,padding:'9px 12px'}}>{group} — {groupRows.length} {groupRows.length === 1 ? 'sample' : 'samples'}</td></tr>}
+              {groupRows.map(r=><tr key={r.sampleId}><td><input type="checkbox" checked={selectedSamples.includes(r.sampleId)} onChange={e=>setSelectedSamples(v=>e.target.checked?[...v,r.sampleId]:v.filter(x=>x!==r.sampleId))}/></td><td style={{fontWeight:700}}>{r.sample.sample_number||'—'}</td><td>{r.order.buyer_name||'—'}</td><td>{r.order.job_number||'—'}</td><td>{r.order.style_number||'—'}</td><td>{r.sample.sample_type||'—'} / {r.meta.version||'V1'}</td><td>{sampleWashColour(r.sample,r.meta)}</td><td>{sampleSizeLabel(r.sample,r.meta)}</td><td>{r.sample.req_pcs||0}</td><td>{formatDate(r.sample.stage_dates?.Ready||r.meta.stageDates?.Ready||r.sample.ready_at||r.meta.readyAt)||'—'}</td></tr>)}
+            </React.Fragment>)}
             {!shownSamples.length&&<tr><td colSpan={10} style={{textAlign:'center',padding:28,color:'#9ca3af'}}>No samples ready for dispatch. You can still create a parcel with custom items.</td></tr>}
           </tbody></table>
           {parcels.some(p=>p.status==='Draft')&&<div style={{fontWeight:700,fontSize:13,margin:'18px 0 8px'}}>Parcels Awaiting Dispatch</div>}

@@ -1,4 +1,6 @@
 import { parseCommentPages, readCommentPages, withCommentPdf } from '../lib/commentPdf'
+import SampleQcDialog from './SampleQcDialog'
+import { useAuth } from '../lib/authContext'
 import { useLocation } from 'react-router-dom'
 import React, { useEffect, useMemo, useState, useRef } from 'react'
 import { createPortal } from 'react-dom'
@@ -23,6 +25,7 @@ const btn = { height:32, padding:'0 12px', border:'1px solid #e5e7eb', borderRad
 
 
 const SETTINGS_KEY = 'nizamia:sampling:table-settings:v2'
+const WIP_FILTER_STAGES = STAGES.filter(x => x !== 'Ready')
 const TAB_DEFAULTS = {groupBy:'none',sortBy:'due-asc',filterBuyer:[],filterType:[],filterStage:[],filterApproval:[],query:''}
 function readSettings() {
   try { return JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') } catch { return {} }
@@ -444,6 +447,8 @@ function SampleMetadata({sample,allSamples,parcels,comments,onClose}){
 }
 
 export default function SamplingApprovals() {
+  const {user} = useAuth()
+  const [qcSamples,setQcSamples] = useState(null)
   const { alert, Dialogs } = useAppDialogs()
   const [samples, setSamples] = useState([])
   const [orders, setOrders] = useState([])
@@ -509,7 +514,7 @@ export default function SamplingApprovals() {
   async function load(isCurrent) {
     const [{ data: s }, { data: o }, { data: b }, {data: bom}, {data: blocks}, {data: comments}, {data: parcels}] = await Promise.all([
       supabase.from('samples').select('*').order('created_at', { ascending:false }),
-      supabase.from('orders').select('id,buyer_id,buyer_name,job_number,style_number,description,factory_ref,merchandiser_name,style_image_url').order('created_at', { ascending:false }),
+      supabase.from('orders').select('id,buyer_id,buyer_name,job_number,style_number,description,factory_ref,merchandiser_name,style_image_url,po_number,store_name,brand_name').order('created_at', { ascending:false }),
       supabase.from('buyers').select('*').order('name'),
       supabase.from('bom_items').select('*').order('sort_order'),
       supabase.from('fitting_blocks').select('*').order('sort_order'),
@@ -565,7 +570,12 @@ export default function SamplingApprovals() {
   }, [samples, orderMap, buyerMap, refreshKey, sampleComments, parcelItems])
 
   const isCompleted = r => r.stage === 'Ready' || r.approvalStatus === 'Approved' || ['complete','completed'].includes(String(r.status || '').toLowerCase())
+  const completedStatuses = useMemo(() => ['Ready', ...new Set(allRows
+    .filter(r => isCompleted(r) && r.currentStatus.label !== 'Ready')
+    .map(r => r.currentStatus.label))].sort(), [allRows])
+  const stageOptions = viewTab === 'completed' ? completedStatuses : WIP_FILTER_STAGES
   const rows = useMemo(() => {
+    const selectedStages = filterStage.filter(stage => stageOptions.includes(stage))
     const filtered = allRows.filter(r => {
       if (viewTab === 'completed' ? !isCompleted(r) : isCompleted(r)) return false
       const customer = r.order.buyer_name || r.buyer.name || ''
@@ -573,7 +583,8 @@ export default function SamplingApprovals() {
       if (!hay.includes(query.toLowerCase())) return false
       if (filterBuyer.length && !filterBuyer.includes(customer)) return false
       if (filterType.length && !filterType.includes((r.sample_type || ''))) return false
-      if (filterStage.length && !filterStage.includes(r.stage)) return false
+      const displayedStage = viewTab === 'completed' ? r.currentStatus.label : r.stage
+      if (selectedStages.length && !selectedStages.includes(displayedStage)) return false
       if (filterApproval.length && !filterApproval.includes(r.approvalStatus)) return false
       return true
     })
@@ -591,7 +602,7 @@ export default function SamplingApprovals() {
       if (sortBy === 'qty-desc') return (b.qty || 0)-(a.qty || 0)
       return 0
     })
-  }, [allRows, viewTab, query, filterBuyer, filterType, filterStage, filterApproval, sortBy])
+  }, [allRows, viewTab, query, filterBuyer, filterType, filterStage, filterApproval, sortBy, stageOptions])
 
   const buyerOptions = [...new Set(allRows.map(r => r.order.buyer_name || r.buyer.name).filter(Boolean))].sort()
   const typeOptions = [...new Set(allRows.map(r => r.sample_type).filter(Boolean))].sort()
@@ -765,16 +776,22 @@ export default function SamplingApprovals() {
         </div>
       </div>
 
-      <div style={{padding:'8px 24px',borderBottom:'1px solid #f3f4f6',display:'grid',gridTemplateColumns:'minmax(210px,1.65fr) minmax(135px,1fr) minmax(140px,1fr) minmax(125px,.9fr) minmax(105px,.78fr) minmax(110px,.82fr) minmax(120px,.88fr) auto',alignItems:'center',gap:8,flexShrink:0,width:'100%',boxSizing:'border-box',overflowX:'auto'}}>
+      <div style={{padding:'8px 24px',borderBottom:'1px solid #f3f4f6',display:'grid',gridTemplateColumns: (viewTab === 'active' ? 'minmax(135px,1fr)' : 'minmax(210px,1.65fr)') + ' minmax(135px,1fr) minmax(140px,1fr) minmax(125px,.9fr) minmax(105px,.78fr) minmax(110px,.82fr) minmax(120px,.88fr) auto',alignItems:'center',gap:8,flexShrink:0,width:'100%',boxSizing:'border-box',overflowX:'auto'}}>
         <div style={{position:'relative',minWidth:0}}><Search size={13} style={{position:'absolute',left:9,top:'50%',transform:'translateY(-50%)',color:'#9ca3af'}}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search SAM#, job, style, buyer..." style={{width:'100%',boxSizing:'border-box',paddingLeft:28,paddingRight:10,height:32,border:'1px solid var(--border)',borderRadius:7,fontSize:12,outline:'none',background:'#fafafa'}}/></div>
         <select value={groupBy} onChange={e=>setGroupBy(e.target.value)} style={{...inp,width:'100%',minWidth:0}}><option value="none">☰ No Grouping</option><option value="customer">☰ By Customer</option><option value="job">☰ By Job #</option><option value="style">☰ By Style #</option><option value="type">☰ By Sample Type</option><option value="stage">☰ By Stage</option><option value="approval">☰ By Approval</option></select>
         <select value={sortBy} onChange={e=>setSortBy(e.target.value)} style={{...inp,width:'100%',minWidth:0}}><option value="due-asc">⇅ Due Date (Asc)</option><option value="due-desc">⇅ Due Date (Desc)</option><option value="sam-new">⇅ SAM # (Newest)</option><option value="sam-old">⇅ SAM # (Oldest)</option><option value="customer">⇅ Customer (A–Z)</option><option value="style">⇅ Style # (A–Z)</option><option value="qty-desc">⇅ Qty (High–Low)</option></select>
         <MultiFilter title="Customers" options={buyerOptions} value={filterBuyer} onChange={setFilterBuyer}/>
         <MultiFilter title="Types" options={typeOptions} value={filterType} onChange={setFilterType}/>
-        <MultiFilter title="Stages" options={STAGES} value={filterStage} onChange={setFilterStage}/>
+        <MultiFilter title={viewTab === 'completed' ? 'Statuses' : 'Stages'} options={stageOptions} value={filterStage.filter(x=>stageOptions.includes(x))} onChange={setFilterStage}/>
         <MultiFilter title="Approvals" options={approvalOptions} value={filterApproval} onChange={setFilterApproval}/>
-
+        {viewTab === 'active' && <button className="btn btn-secondary" style={{whiteSpace:'nowrap',height:32}} disabled={!selectedRows.length}
+          onClick={()=>setQcSamples(selectedRows.map(r=>({
+            id:r.id, sam:r.sample_number, buyer:r.order.buyer_name||r.buyer.name, brand:r.order.brand_name,
+            style:r.order.style_number, fit:r.order.description, wash:washColour(r), size:sampleSize(r),
+            po:r.order.po_number, store:r.order.store_name, type:r.sample_type||'-', version:r.version
+          })))}>Generate QC Sheet</button>}
       </div>
+      {qcSamples && <SampleQcDialog samples={qcSamples} username={user?.username||user?.displayName} onClose={()=>setQcSamples(null)}/>}
 
       <div style={{flex:1,minHeight:0,overflowX:'auto',overflowY:'auto',width:'100%',minWidth:0,boxSizing:'border-box',padding:'0 12px'}} className="table-wrap">
         <table style={{width:'100%',minWidth:1150,tableLayout:'auto'}}><thead><tr><th style={{width:36}}><input type="checkbox" checked={rows.length>0&&selectedIds.length===rows.length} onChange={e=>setSelectedIds(e.target.checked?rows.map(r=>r.id):[])}/></th><th>SAM # / Factory Ref #</th><th>Customer</th><th>Job #</th><th>Style #</th><th>Type / Ver.</th><th>Wash Colour</th><th>Sample Size</th><th>Qty</th><th>Status</th>{viewTab!=='completed'&&<th>Due Date</th>}</tr></thead>
