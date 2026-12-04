@@ -12,15 +12,22 @@ const unitKey = value => /\bcm\b|centimet/i.test(value) ? 'cm' : /\binches?\b|\(
 
 export function readMeasurementChart(rows) {
   const candidates = rows.map((row, index) => {
+    const next = rows[index + 1] || []
     const description = row.findIndex(value => measurementHeader.test(normalize(value)))
     if (description < 0) return null
-    const sizes = row.flatMap((value, column) => isSpecSizeHeader(value) && column > description ? [{ label:clean(value), column }] : [])
+    const sizesIn = header => header.flatMap((value, column) =>
+      isSpecSizeHeader(value) && column > description ? [{ label:clean(value), column }] : [])
+    const inlineSizes = sizesIn(row)
+    const separateSizes = !inlineSizes.length && !clean(next[description]) ? sizesIn(next) : []
+    const sizes = inlineSizes.length ? inlineSizes : separateSizes
     if (!sizes.length) return null
-    const code = row.findIndex(value => /^(pom|code|ref|p\.?o\.?m\.?)$/.test(normalize(value)))
-    const tolerance = row.findIndex(value => /^(tol\b|tolerance\b)/.test(normalize(value)))
-    return { index, description, sizes, code, tolerance, unit:unitKey(row.join(' ')) }
+    const headerRows = separateSizes.length ? [row, next] : [row]
+    const findColumn = pattern => headerRows.map(header => header.findIndex(value => pattern.test(normalize(value)))).find(column => column >= 0) ?? -1
+    const code = findColumn(/^(pom|code|ref|p\.?o\.?m\.?)$/)
+    const tolerance = findColumn(/^(tol\b|tolerance\b)/)
+    return { index:index + Number(separateSizes.length > 0), description, sizes, code, tolerance, unit:unitKey(headerRows.flat().join(' ')) }
   }).filter(Boolean)
-  if (!candidates.length) throw new Error('No measurement chart was found. Choose a sheet with a measurement description and size headers on the same row.')
+  if (!candidates.length) throw new Error('No measurement chart was found. Choose the sheet containing the measurement table.')
   if (candidates.length > 1) throw new Error('This sheet contains multiple measurement charts. Put the chart you want on a separate sheet.')
   const { index, description, sizes, code, tolerance, unit } = candidates[0]
   const measurements = []
