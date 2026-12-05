@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { can } from '../lib/permissions'
 import { useAuth } from '../lib/authContext'
 import { useNavigate } from 'react-router-dom'
-import { Calculator, Truck, Layers, Activity, Tag, Box, Scale, Palette, BookImage, BookOpen, ShieldCheck, X, Construction } from 'lucide-react'
+import { Calculator, Truck, Layers, Activity, Tag, Box, Scale, Palette, BookImage, BookOpen, ShieldCheck, X, Construction, Barcode } from 'lucide-react'
 import { ThreadCalc, CBMCalc, GSMFinder, PantoneConverter } from '../components/tools/ToolsTray'
 import FeatureResource from '../components/tools/FeatureResource'
 import CreateParcelFeature from '../components/tools/CreateParcelFeature'
@@ -23,6 +23,7 @@ const FEATURES = [
   {id:'gsm',label:'Fabric Construction Finder',icon:Scale,color:'#dc2626',ready:true},
   {id:'pantone',label:'Shade Finder',icon:Palette,color:'#e11d48',ready:true},
   {id:'catalogue',label:'Catalogue Maker',icon:BookImage,color:'#d97706',ready:true},
+  {id:'barcodes-labels',label:'Barcodes & Labels',icon:Barcode,color:'#2563eb',ready:true},
 ]
 const COMPONENTS={thread:SewingThreadTool,cbm:CBMCalc,gsm:FabricConstructionFinder,pantone:ShadeFinder,accessories:TrimsCalculator,fabric:FabricConsumption}
 function SewingThreadTool(){const [mode,setMode]=useState('smart');useEffect(()=>{const h=e=>setMode(e.detail);window.addEventListener('nizamia:thread-mode',h);return()=>window.removeEventListener('nizamia:thread-mode',h)},[]);return <div style={{height:'100%',display:'flex',flexDirection:'column',minHeight:0}}><div style={{flex:1,minHeight:0,overflowY:mode==='manual'?'auto':'hidden'}}>{mode==='manual'?<ThreadCalc/>:<SewingThreadSmart/>}</div></div>}
@@ -38,7 +39,7 @@ export default function Features(){
     <div style={{marginBottom:16,flexShrink:0}}><h1 style={{fontSize:24,fontWeight:750,margin:0,color:'#1a1a2e'}}>Features</h1></div>
     <div style={{display:'flex',alignItems:'center',gap:9,marginBottom:10,flexShrink:0,color:'#667085',fontSize:13,fontWeight:750,letterSpacing:'.35px'}}><Calculator size={17}/> PRODUCTION UTILITIES</div>
     <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(190px,1fr))',gap:12,marginBottom:18,flexShrink:0}}>
-      {FEATURES.filter(f=>f.id!=='costing'||can(userRole,'features/costing')).map(f=><button key={f.id} onClick={()=>f.id==='costing'?navigate('/features/costing'):setActive(f.id)} style={{...card,cursor:'pointer',minHeight:96,padding:'10px 10px',display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',gap:7,fontFamily:'inherit',position:'relative'}} title={f.ready?'Open '+f.label:f.label+' · Not configured yet'}>
+      {FEATURES.filter(f=>f.id!=='costing'||can(userRole,'features/costing')).map(f=><button key={f.id} onClick={()=>['costing','barcodes-labels'].includes(f.id)?navigate('/features/'+f.id):setActive(f.id)} style={{...card,cursor:'pointer',minHeight:96,padding:'10px 10px',display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',gap:7,fontFamily:'inherit',position:'relative'}} title={f.ready?'Open '+f.label:f.label+' · Not configured yet'}>
         <span style={{width:35,height:35,borderRadius:'50%',display:'grid',placeItems:'center',background:f.color+'12',color:f.color}}><f.icon size={19} strokeWidth={1.9}/></span>
         <span style={{fontSize:13,fontWeight:650,color:'#344054',textAlign:'center'}}>{f.label}</span>
         {!f.ready&&<span style={{position:'absolute',right:9,top:9,fontSize:9,color:'#98a2b3'}}>Coming soon</span>}

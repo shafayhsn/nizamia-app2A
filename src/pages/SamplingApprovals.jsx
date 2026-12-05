@@ -460,7 +460,8 @@ export default function SamplingApprovals() {
   const globalLocation = useLocation()
   const handledGlobalSearch = useRef(null)
   useEffect(()=>{
-    const target=globalLocation.state?.globalSearch
+    const linkedSample=new URLSearchParams(globalLocation.search).get('sample')
+    const target=globalLocation.state?.globalSearch||(linkedSample?{id:linkedSample}:null)
     if(!target||!samples.length||handledGlobalSearch.current===globalLocation.key)return
     const found=samples.find(x=>String(x.id)===String(target.id)||String(x.id)===String(target.rootSampleId))
     if(found){setViewTab('active');setQuery('');if(target.documentType==='sampling-program')printSampleProgram(found).catch(e=>console.error('Sampling PDF failed',e));else setMetadataSample(found)}
