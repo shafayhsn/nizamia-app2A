@@ -8,7 +8,8 @@ export function resetSyncError(){failed=false;lastFailure=null;emit()}
 
 function safeRequestInfo(input,method){
   try {
-    const url=new URL(typeof input==='string'?input:input?.url||String(input))
+    const url=new URL(typeof input==='string'?input:input?.url||String(input),location.href)
+    if(url.origin===location.origin&&url.pathname==='/api/oms'&&url.searchParams.get('action')==='personalDailySheet')return {area:'My To-Dos',action:'Save'}
     const parts=url.pathname.split('/').filter(Boolean)
     const rest=parts.indexOf('rest')
     const area=rest>=0&&parts[rest+1]==='v1'?parts[rest+2]||'Unknown table':parts.includes('storage')?'Storage':parts.includes('functions')?'Edge Function':'Database'

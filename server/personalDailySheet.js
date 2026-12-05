@@ -17,7 +17,7 @@ export async function personalDailySheet(req, res, db, user) {
   const cells = req.body?.cells
   if (!Array.isArray(cells) || cells.length < 1 || cells.length > 1000 ||
       cells.some(cell => !cell || typeof cell.cell_key !== 'string' ||
-        !/^(?:[a-z]+-[0-9]{1,2}-[0-9]{1,2}|star-[a-f0-9]{24})$/.test(cell.cell_key) ||
+        !/^(?:[a-z]+-[0-9]{1,2}-[0-9]{1,2}|(?:star|done)-[a-f0-9]{24})$/.test(cell.cell_key) ||
         typeof cell.cell_value !== 'string' || cell.cell_value.length > 120) ||
       new Set(cells.map(cell => cell.cell_key)).size !== cells.length) {
     return res.status(400).json({ error: 'Invalid daily sheet cells' })

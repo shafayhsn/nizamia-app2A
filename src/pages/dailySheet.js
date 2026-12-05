@@ -55,6 +55,18 @@ function calendar(left, first) {
   return output
 }
 
+export const completionKey = (section,row) => cellKey(section,row,section.fields.findIndex(field => field.checkbox))
+export const liveCompletionKey = record => record.id.replace(/^star-/,'done-')
+export function manualRows(section,values) {
+  let completed = 0
+  let lastUsed = 0
+  for (let row = 0; row < 100; row++) {
+    if (values[completionKey(section,row)] === '1') completed++
+    if (values[cellKey(section,row,99)] || section.fields.some((_,column) => values[cellKey(section,row,column)])) lastUsed = row + 1
+  }
+  return Array.from({ length: Math.min(100,Math.max(lastUsed,section.rows + completed)) },(_,row) => row)
+}
+
 export function renderSheet(cells, market, username, now = new Date()) {
   const parts = Object.fromEntries(dayFormat.formatToParts(now).map(({ type, value }) => [type, value]))
   const month = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'].indexOf(parts.month)
@@ -94,8 +106,11 @@ export function filledSheet(cells, live, rates, username) {
   const front = { ...cells }
   let continuation = ''
   for (const section of sections) {
-    const records = live[section.id]
-    if (!records) continue
+    const automatic = Boolean(live[section.id])
+    const records = automatic ? live[section.id].filter(record => cells[liveCompletionKey(record)] !== '1') :
+      manualRows(section,cells).filter(row => cells[completionKey(section,row)] !== '1')
+        .map(row => ({ id:cellKey(section,row,99), cells:section.fields.map((_,column) => cells[cellKey(section,row,column)] || '') }))
+        .filter(record => record.cells.some(Boolean))
     for (let index = 0; index < section.rows; index++) {
       const record = records[index]
       section.fields.forEach((field, column) => { front[cellKey(section,index,column)] = record?.cells[column] || '' })
@@ -104,7 +119,7 @@ export function filledSheet(cells, live, rates, username) {
     const overflow = records.slice(section.rows)
     if (!overflow.length) continue
     const headings = section.fields.filter(field => !field.checkbox)
-      .map(field => '<th>' + escapeText(liveLabel(section,field)) + '</th>').join('')
+      .map(field => '<th>' + escapeText(automatic ? liveLabel(section,field) : field.label) + '</th>').join('')
     const body = overflow.map(row => '<tr' + (cells[row.id] === '1' ? ' class="priority"' : '') + '>' +
       row.cells.map((value,index) => section.fields[index].checkbox ? '' : '<td>' + escapeText(value) + '</td>').join('') + '</tr>').join('')
     continuation += '<h2>' + escapeText(section.title) + ' (continued)</h2><table><thead><tr>' +

@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { useAuth } from '../lib/authContext'
+import { trackedFetch } from '../lib/syncTracker'
 import { can } from '../lib/permissions'
-import { sections, cellKey, renderSheet, filledSheet, printSheet, autoModules, liveLabel } from './dailySheet'
+import { sections, cellKey, renderSheet, filledSheet, printSheet, autoModules, liveLabel, manualRows, completionKey, liveCompletionKey } from './dailySheet'
 import './myTodos.css'
 
 export default function MyTodos() {
@@ -10,7 +11,7 @@ export default function MyTodos() {
 }
 
 const settingsKey = index => 'autofill-' + index + '-0'
-const manualKeys = section => Array.from({ length: section.rows }, (_, row) =>
+const manualKeys = section => Array.from({ length: 100 }, (_, row) =>
   [...section.fields.map((_, column) => cellKey(section,row,column)), cellKey(section,row,99)]).flat()
 
 async function fetchLive(ids, signal) {
@@ -27,6 +28,7 @@ function DailySheet({ user }) {
   const [error, setError] = useState('')
   const [reload, setReload] = useState(0)
   const [live, setLive] = useState({})
+  const [completionHistory, setCompletionHistory] = useState({})
   const values = { ...saved, ...edits }
   const enabled = saved ? sections.filter((section,index) =>
     Object.hasOwn(autoModules,section.id) && can(user,autoModules[section.id]) &&
@@ -94,7 +96,7 @@ function DailySheet({ user }) {
     setError('')
     try {
       const rows = Object.entries(edits).map(([cell_key, cell_value]) => ({ cell_key, cell_value }))
-      const response = await fetch('/api/oms', {
+      const response = await trackedFetch('/api/oms?action=personalDailySheet', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'personalDailySheet', accountId: user.id, cells: rows }),
       })
@@ -146,6 +148,16 @@ function DailySheet({ user }) {
 
   function edit(key,value) { editCells({ [key]: value }) }
 
+  function complete(section,key) {
+    edit(key,'1')
+    setCompletionHistory(current => ({ ...current, [section.id]: [...(current[section.id] || []),key] }))
+  }
+
+  function undo(section,key) {
+    edit(key,'')
+    setCompletionHistory(current => ({ ...current, [section.id]: (current[section.id] || []).filter(item => item !== key) }))
+  }
+
   function toggle(section,index,on) {
     const keys = manualKeys(section)
     if (on && keys.some(key => values[key]) &&
@@ -178,22 +190,32 @@ function DailySheet({ user }) {
       {sections.map((section,sectionIndex) => {
         const auto = activeIds.includes(section.id)
         const available = Object.hasOwn(autoModules,section.id) && can(user,autoModules[section.id])
-        const records = live[section.id]?.rows || []
+        const allRecords = live[section.id]?.rows || []
+        const records = allRecords.filter(record => values[liveCompletionKey(record)] !== '1')
+        const slots = manualRows(section,values)
+        const completed = (auto ? allRecords.map(liveCompletionKey) : slots.map(row => completionKey(section,row)))
+          .filter(key => values[key] === '1')
+        const undoKey = (completionHistory[section.id] || []).findLast(key => completed.includes(key)) || completed.at(-1)
         const fields = section.fields.map((field,column) => ({ ...field,column })).filter(field => !auto || !field.checkbox)
         const empty = live[section.id]?.error || (live[section.id] ? 'No records' : 'Loading live records…')
         return <section key={section.id} className={'todo-section todo-' + section.id}>
           <table>
             <caption><span className="todo-caption">{section.title}
+              {undoKey && <button className="btn btn-secondary btn-sm" type="button" disabled={busy === 'save'}
+                aria-label={'Undo completion in ' + section.title} onClick={() => undo(section,undoKey)}>Undo</button>}
               {available && <label><input type="checkbox" checked={auto} disabled={!!busy}
                 aria-label={'Auto-fill ' + section.title} onChange={event => toggle(section,sectionIndex,event.target.checked)} /> Auto-fill</label>}
             </span></caption>
             <thead><tr><th scope="col" className="todo-done" aria-label="Priority">★</th>
+              {auto && <th scope="col" className="todo-done">Done</th>}
               {fields.map(field => <th key={field.column} scope="col" className={field.checkbox ? 'todo-done' : undefined}>
                 {auto ? liveLabel(section,field) : field.label}
               </th>)}
             </tr></thead>
             <tbody>{auto ? (records.length ? records.map(record => <tr key={record.id} className={values[record.id] === '1' ? 'todo-priority' : ''}>
               <td>{priorityButton(record.id,'Priority for ' + record.cells.filter(Boolean).join(', '))}</td>
+              <td><input type="checkbox" checked={false} disabled={busy === 'save'}
+                aria-label={'Complete ' + record.cells.filter(Boolean).join(', ')} onChange={() => complete(section,liveCompletionKey(record))} /></td>
               {fields.map((field,index) => <td key={field.column}>
                 {record.cells[field.column] || '—'}
                 {index === fields.length - 1 && record.details.length > 0 && <details>
@@ -201,8 +223,8 @@ function DailySheet({ user }) {
                   <ul>{record.details.map((detail,i) => <li key={i}>{detail}</li>)}</ul>
                 </details>}
               </td>)}
-            </tr>) : <tr><td colSpan={fields.length + 1}>{empty}</td></tr>)
-              : Array.from({ length: section.rows }, (_, index) => {
+            </tr>) : <tr><td colSpan={fields.length + 2}>{completed.length && !records.length ? 'All current rows completed' : empty}</td></tr>)
+              : slots.filter(index => values[completionKey(section,index)] !== '1').map(index => {
                 const priority = cellKey(section,index,99)
                 return <tr key={index} className={values[priority] === '1' ? 'todo-priority' : ''}>
                   <td>{priorityButton(priority,section.title + ', row ' + (index + 1) + ', priority')}</td>
@@ -211,7 +233,7 @@ function DailySheet({ user }) {
                     const value = values[key] ?? ''
                     const label = section.title + ', row ' + (index + 1) + ', ' + field.label
                     return <td key={key}>{field.checkbox
-                      ? <input type="checkbox" aria-label={label} checked={value === '1'} disabled={busy === 'save'} onChange={event => edit(key,event.target.checked ? '1' : '')} />
+                      ? <input type="checkbox" aria-label={label} checked={false} disabled={busy === 'save' || !section.fields.some((item,column) => !item.checkbox && values[cellKey(section,index,column)]?.trim())} onChange={() => complete(section,key)} />
                       : <input type="text" aria-label={label} value={value} maxLength={120} disabled={busy === 'save'} onChange={event => edit(key,event.target.value)} />}</td>
                   })}
                 </tr>
