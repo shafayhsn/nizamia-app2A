@@ -34,3 +34,13 @@
 .label-parcel-footer{display:flex;justify-content:space-between;gap:.5em}
 .label-address{white-space:pre-wrap}
 @media(max-width:760px){.label-config{grid-template-columns:1fr}}
+
+.label-preview-dialog{width:min(960px,calc(100vw - 32px));max-width:none;max-height:calc(100dvh - 32px);padding:0;border:1px solid #e5e7eb;border-radius:12px;background:white;color:#171a2c;box-shadow:0 20px 48px #0003;overflow:hidden}
+.label-preview-dialog::backdrop{background:#0006}
+.label-preview-layout{display:flex;flex-direction:column;max-height:calc(100dvh - 34px)}
+.label-preview-layout header,.label-preview-layout footer{padding:14px 18px;flex-shrink:0}
+.label-preview-layout h2{font-size:18px;margin:0}
+.label-preview-layout p{margin:4px 0 0}
+.label-preview-layout [role=alert]{color:#b91c1c;margin:0 0 8px}
+.label-preview-layout .label-preview{min-height:0;flex:auto;padding:16px 18px;background:#f3f4f6;border-block:1px solid #e5e7eb}
+.label-preview-actions{display:flex;justify-content:flex-end;gap:8px}

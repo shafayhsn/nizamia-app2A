@@ -97,6 +97,12 @@ export default function BarcodesLabels() {
   const [parcelFields,setParcelFields]=useState({}),[includeBuyer,setIncludeBuyer]=useState(false),[includeAddress,setIncludeAddress]=useState(false)
   const [labels,setLabels]=useState([]),[error,setError]=useState(''),[working,setWorking]=useState(false),[parcelBusy,setParcelBusy]=useState(false)
   const printArea=useRef(null)
+  const previewDialog=useRef(null)
+  const hasPreview=labels.length>0
+  useEffect(()=>{
+    const dialog=previewDialog.current
+    if(hasPreview&&!dialog.open)dialog.showModal()
+  },[hasPreview])
   useEffect(()=>{
     let active=true
     Promise.all([
@@ -230,12 +236,27 @@ export default function BarcodesLabels() {
         </div>
       </div>
       <div className="label-actions"><button className="btn btn-secondary" disabled={!canPrepare} onClick={preview}>{working?'Preparing…':'Preview Labels'}</button>
-        <button className="btn btn-primary" disabled={!labels.length} onClick={print}>Print Labels</button>
       </div>
-      {error&&<p role="alert">{error}</p>}
+      {error&&!hasPreview&&<p role="alert">{error}</p>}
     </fieldset>}
-    {labels.length>0&&<><p>{labels.reduce((sum,item)=>sum+item.count,0)} labels at {width} × {height} mm. Use Actual Size in the print dialog.</p><div className="label-preview" ref={printArea}>
-      {labels.flatMap((item,i)=>Array.from({length:item.count},(_,copy)=><PrintLabel key={i+'-'+copy} item={item} width={Number(width)} height={Number(height)}/>))}
-    </div></>}
+    <dialog ref={previewDialog} className="label-preview-dialog" aria-labelledby="label-preview-title"
+      onClose={()=>{setLabels([]);setError('')}}>
+      <div className="label-preview-layout">
+        <header>
+          <h2 id="label-preview-title">Label Preview</h2>
+          <p>{labels.reduce((sum,item)=>sum+item.count,0)} labels at {width} × {height} mm. Use Actual Size in the print dialog.</p>
+        </header>
+        <div className="label-preview" ref={printArea}>
+          {labels.flatMap((item,i)=>Array.from({length:item.count},(_,copy)=><PrintLabel key={i+'-'+copy} item={item} width={Number(width)} height={Number(height)}/>))}
+        </div>
+        <footer>
+          {error&&<p role="alert">{error}</p>}
+          <div className="label-preview-actions">
+            <button type="button" className="btn btn-secondary" onClick={()=>previewDialog.current.close()}>Close</button>
+            <button type="button" className="btn btn-primary" disabled={!hasPreview} onClick={print}>Print Labels</button>
+          </div>
+        </footer>
+      </div>
+    </dialog>
   </section>
 }
