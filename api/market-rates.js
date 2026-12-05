@@ -15,8 +15,9 @@ async function readCottonReport(get) {
   const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs')
   // Load the worker explicitly so the serverless bundle includes it.
   globalThis.pdfjsWorker = await import('pdfjs-dist/legacy/build/pdf.worker.mjs')
-  const document = await getDocument({ data: bytes, useSystemFonts: false }).promise
+  const task = getDocument({ data: bytes, useSystemFonts: false })
   try {
+    const document = await task.promise
     const page = await document.getPage(1)
     const { items } = await page.getTextContent()
     const itemsByRow = items.filter(item => item.str?.trim()).sort((a,b) => b.transform[5] - a.transform[5])
@@ -29,7 +30,7 @@ async function readCottonReport(get) {
     const readingOrder = rows.flatMap(row => row.items.sort((a,b) => a.transform[4] - b.transform[4]))
     return parseCottonQuote(items) || parseCottonQuote(readingOrder)
   } finally {
-    await document.destroy()
+    await task.destroy()
   }
 }
 
@@ -48,7 +49,7 @@ export default async function handler(req,res) {
     }catch(e){result.fxError='Reference rates temporarily unavailable'}})(),
     (async()=>{try{
       result.cotton=await readCottonReport(get)
-    }catch(e){/* Leave unavailable rather than show an unverified price. */}})()
+    }catch(e){console.warn('USDA cotton quote unavailable:',e.message)}})()
   ])
   if(!result.cotton)res.setHeader('Cache-Control','public, s-maxage=60')
   res.status(200).json(result)
