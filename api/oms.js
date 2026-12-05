@@ -3,6 +3,7 @@ import { staffWorkspace } from '../server/staffWorkspaces.js'
 import { hrAttendance } from '../server/hrAttendance.js'
 import { fulfillment, isFulfillmentAction } from '../server/fulfillment.js'
 import {poReview} from '../server/poReview.js'
+import { dailySheetAuto } from '../server/dailySheetAuto.js'
 import { personalDailySheet } from '../server/personalDailySheet.js'
 import {accountAction,accountColumns} from '../server/accountActions.js'
 import passwordTools from '../server/accountPassword.cjs'
@@ -82,6 +83,7 @@ export default async function handler(req,res){
  if(action==='hrAttendance')return hrAttendance(req,res,db,user)
  if(staffWorkflow(user.role))return staffWorkspace(req,res,db,user,action)
  if(action==='personalDailySheet')return personalDailySheet(req,res,db,user)
+ if(action==='dailySheetAuto')return dailySheetAuto(req,res,db,hasGrant)
  if(action==='samplingChanges'&&req.method==='POST'){
    if(!await hasGrant('sampling','view'))return err(res,403,'Sampling access required')
    const after=req.body.after

@@ -17,6 +17,14 @@ export const sections = [
   { id: 'costings', title: 'Pending Costings', y: 461.1, step: 19.15, rows: 5, fields: [checkbox(476.5), textField('Customer / Batch', 488, 582)] },
   { id: 'parcels', title: 'Parcels Tracker', y: 575.8, step: 19.05, rows: 4, fields: [checkbox(476.5), textField('Parcel', 488, 582)] },
 ]
+export const autoModules = { parcels: 'parcels', containers: 'shipping', sampling: 'sampling', current: 'orders' }
+export function liveLabel(section, field) {
+  if (section.id === 'sampling' && field.label === 'SAM#') return 'Samples'
+  if (section.id === 'sampling' && field.label === 'Status') return 'Sample Type'
+  if (section.id === 'parcels' && field.label === 'Parcel') return 'Parcel / Status'
+  return field.label
+}
+
 export const cellKey = (section, row, column) => [section.id, row, column].join('-')
 
 const escapeText = value => String(value).replace(/[&<>]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[char])
@@ -68,16 +76,44 @@ export function renderSheet(cells, market, username, now = new Date()) {
         if (field.checkbox) {
           overlay += '<path d="M ' + (field.x + 1.5) + ' ' + (y + 4.5) + ' l 2 2 l 3.5 -4" fill="none" stroke="#111" stroke-width="1.1"/>'
         } else {
+          const bold = cells[cellKey(section, row, 99)] === '1'
+          if (measure) measure.font = (bold ? 'bold ' : '') + '8.5px Arial'
           if (measure && measure.measureText(value).width > field.width) {
             while (value.length && measure.measureText(value + '…').width > field.width) value = value.slice(0, -1)
             value += '…'
           }
-          overlay += text(value, field.x, y + 7.5, 8.5)
+          overlay += text(value, field.x, y + 7.5, 8.5, { bold })
         }
       }
     }
   }
   return template.replace('</svg>', overlay + '</svg>')
+}
+
+export function filledSheet(cells, live, rates, username) {
+  const front = { ...cells }
+  let continuation = ''
+  for (const section of sections) {
+    const records = live[section.id]
+    if (!records) continue
+    for (let index = 0; index < section.rows; index++) {
+      const record = records[index]
+      section.fields.forEach((field, column) => { front[cellKey(section,index,column)] = record?.cells[column] || '' })
+      front[cellKey(section,index,99)] = cells[record?.id] || ''
+    }
+    const overflow = records.slice(section.rows)
+    if (!overflow.length) continue
+    const headings = section.fields.filter(field => !field.checkbox)
+      .map(field => '<th>' + escapeText(liveLabel(section,field)) + '</th>').join('')
+    const body = overflow.map(row => '<tr' + (cells[row.id] === '1' ? ' class="priority"' : '') + '>' +
+      row.cells.map((value,index) => section.fields[index].checkbox ? '' : '<td>' + escapeText(value) + '</td>').join('') + '</tr>').join('')
+    continuation += '<h2>' + escapeText(section.title) + ' (continued)</h2><table><thead><tr>' +
+      headings + '</tr></thead><tbody>' + body + '</tbody></table>'
+  }
+  let sheet = renderSheet(front,rates,username)
+  if (live.sampling) sheet = sheet.replace('>SAM#</text>', '>SAMPLES</text>')
+    .replace('398.9922 450.0176)" class="st2 st7 st12">STATUS</text>', '398.9922 450.0176)" class="st2 st7 st12">SAMPLE TYPE</text>')
+  return sheet + (continuation ? '<section class="continuation">' + continuation + '</section>' : '')
 }
 
 export function printSheet(svg) {
@@ -87,7 +123,7 @@ export function printSheet(svg) {
   document.body.append(frame)
   const doc = frame.contentDocument
   doc.open()
-  doc.write('<!doctype html><title>NZOS Daily Sheet</title><style>@page{size:A4;margin:0}body{margin:0}svg{display:block;width:210mm;height:297mm}</style>' + svg)
+  doc.write('<!doctype html><title>NZOS Daily Sheet</title><style>@page{size:A4;margin:0}body{margin:0}svg{display:block;width:210mm;height:297mm}.continuation{break-before:page;padding:12mm;font:11pt Arial}.continuation table{width:100%;border-collapse:collapse}.continuation th,.continuation td{border:1px solid #aaa;padding:5px;text-align:left;overflow-wrap:anywhere}.continuation tr{break-inside:avoid}.continuation h2{break-after:avoid;font-size:13pt}.priority{font-weight:bold}</style>' + svg)
   doc.close()
   const target = frame.contentWindow
   target.addEventListener('afterprint', () => frame.remove(), { once: true })

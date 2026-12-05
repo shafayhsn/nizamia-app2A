@@ -17,3 +17,13 @@
 @media(max-width:630px){.my-todos{padding:0 12px 12px}.todo-section{grid-column:span 12}.todo-current table{min-width:450px}}
 .todo-calendar{display:block;width:min(100%,900px);margin:16px auto 0;background:white}
 .todo-section th.todo-done{width:42px;text-align:center}
+
+.todo-caption{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.todo-caption label{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:500}
+.todo-star{display:block;margin:auto;padding:0 3px;border:0;background:none;font-size:18px;line-height:1.25;cursor:pointer;color:#606a7a}
+.todo-star[aria-pressed=true]{color:#996100}
+.todo-priority td,.todo-priority input[type=text]{font-weight:700}
+.todo-section details{font-size:11px;color:#475569;overflow-wrap:anywhere}
+.todo-section summary{cursor:pointer}
+.todo-section details ul{padding-inline-start:16px;margin:4px 0}
+.todo-section td{overflow-wrap:anywhere}
