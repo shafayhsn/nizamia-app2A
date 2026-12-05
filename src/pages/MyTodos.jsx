@@ -65,9 +65,10 @@ function DailySheet({ user }) {
       clearInterval(interval)
     }
   }, [enabled])
+  const calendarView = values['calendar-0-0'] || 'centered'
   const calendar = useMemo(() => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(
-    renderSheet({}, null, '').replace('viewBox="0 0 595.3 841.9"', 'viewBox="11 647 573 152"')
-  ), [])
+    renderSheet({}, null, '', undefined, showAdminTrackers, calendarView).replace('viewBox="0 0 595.3 841.9"', 'viewBox="11 647 573 152"')
+  ), [calendarView,showAdminTrackers])
   const dirty = Object.keys(edits).length > 0
 
   useEffect(() => {
@@ -129,7 +130,7 @@ function DailySheet({ user }) {
         return
       }
       const liveRows = Object.fromEntries(Object.entries(currentLive).map(([id,result]) => [id,result.rows]))
-      printSheet(blank ? renderSheet({},rates,name,undefined,showAdminTrackers) : filledSheet(values,liveRows,rates,name,showAdminTrackers))
+      printSheet(blank ? renderSheet({},rates,name,undefined,showAdminTrackers,calendarView) : filledSheet(values,liveRows,rates,name,showAdminTrackers,calendarView))
     } catch {
       setError('Could not prepare the print sheet. Try printing again.')
     } finally {
@@ -182,6 +183,14 @@ function DailySheet({ user }) {
     <header className="my-todos-toolbar">
       <h1>My To-Dos</h1>
       <span role="status">{busy === 'save' ? 'Saving…' : saved && (dirty ? 'Unsaved changes' : 'Saved')}</span>
+      <label style={{display:'flex',justifyContent:'center',alignItems:'center',gap:8}}>
+        Calendar view
+        <select className="input" style={{width:'auto'}} value={calendarView} disabled={!saved || !!busy}
+          onChange={event => edit('calendar-0-0',event.target.value)}>
+          <option value="centered">Previous, current, next</option>
+          <option value="upcoming">Current + next two months</option>
+        </select>
+      </label>
       <button className="btn btn-secondary" disabled={!!busy} onClick={() => print(true)}>Print Blank Sheet</button>
       <button className="btn btn-secondary" disabled={!saved || !!busy} onClick={() => print(false)}>Print Filled Sheet</button>
       <button className="btn btn-primary" disabled={!dirty || !!busy} onClick={save}>Save</button>
@@ -245,6 +254,8 @@ function DailySheet({ user }) {
         </section>
       })}
     </div>}
-    <img className="todo-calendar" alt="Calendar for the previous, current and next month" src={calendar} />
+    <section aria-label="Calendar preview">
+      <img className="todo-calendar" alt={calendarView === 'upcoming' ? 'Calendar for this month and the next two months' : 'Calendar for the previous, current and next month'} src={calendar} />
+    </section>
   </main>
 }

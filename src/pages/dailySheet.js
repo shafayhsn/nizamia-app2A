@@ -10,11 +10,22 @@ export const sections = [
   { id: 'workleft', title: 'Work Priorities', y: 63.3, step: 18, rows: 11, fields: [checkbox(16.6), textField('Priority', 28, 201)] },
   { id: 'workright', title: 'Work Priorities (continued)', y: 63.3, step: 18, rows: 11, fields: [checkbox(209), textField('Priority', 220, 468)] },
   { id: 'personal', title: 'Personal', y: 63.3, step: 18, rows: 11, fields: [checkbox(476.5), textField('To-do', 488, 582)] },
-  { id: 'expected', title: 'Expected Orders', y: 289, step: 18, rows: 8, fields: [textField('Customer', 16.5, 135), ...status(143, 201)] },
-  { id: 'current', title: 'Current Orders', y: 289, step: 18, rows: 8, fields: [textField('Customer', 208.5, 247), textField('Batch / Style Nr', 252, 349), textField('PO# / # of POs', 354, 392), textField('Delivery Date', 397, 469), ...status(476.5, 582)] },
+  { id: 'expected', title: 'Expected Orders', y: 289, step: 18, rows: 8, fields: [
+    { ...textField('Customer', 488, 582), pairedWith: 2, line: 1 },
+    checkbox(476.5),
+    { ...textField('Status', 488, 582), pairedWith: 0, line: 2 },
+  ] },
+  { id: 'current', title: 'Current Orders', y: 289, step: 18, rows: 8, fields: [
+    textField('Customer', 16.5, 135),
+    textField('Batch / Style Nr', 144.8, 310),
+    textField('PO# / # of POs', 320.4, 391),
+    { ...textField('Delivery Date', 398.8, 468), pairedWith: 5, line: 1 },
+    { ...checkbox(0), print: false },
+    { ...textField('Status', 398.8, 468), pairedWith: 3, line: 2 },
+  ] },
   { id: 'containers', title: 'Container Tracker', y: 461.1, step: 19.15, rows: 5, fields: [textField('Container #', 16.5, 135), ...status(143, 201)] },
   { id: 'payments', title: 'Payment Tracker', y: 575.8, step: 19.05, rows: 4, fields: [textField('Payment', 16.5, 135), ...status(143, 201)] },
-  { id: 'sampling', title: 'Sampling Tracker', y: 461.6, step: 19.04, rows: 10, fields: [textField('Customer', 208.5, 311), textField('# of Styles', 316, 349), textField('SAM#', 354, 392), ...status(399, 468)] },
+  { id: 'sampling', title: 'Sampling Tracker', y: 461.6, step: 19.04, rows: 10, fields: [textField('Customer', 208.5, 311), textField('# of Styles', 316, 354), textField('SAM#', 360, 392), ...status(399, 468)] },
   { id: 'costings', title: 'Pending Costings', y: 461.1, step: 19.15, rows: 5, fields: [checkbox(476.5), textField('Customer / Batch', 488, 582)] },
   { id: 'parcels', title: 'Parcels Tracker', y: 575.8, step: 19.05, rows: 4, fields: [checkbox(476.5), textField('Parcel', 488, 582)] },
 ]
@@ -68,10 +79,11 @@ export function manualRows(section,values) {
   return Array.from({ length: Math.min(100,Math.max(lastUsed,section.rows + completed)) },(_,row) => row)
 }
 
-export function renderSheet(cells, market, username, now = new Date(), showAdminTrackers = true) {
+export function renderSheet(cells, market, username, now = new Date(), showAdminTrackers = true, calendarView = 'centered') {
   const parts = Object.fromEntries(dayFormat.formatToParts(now).map(({ type, value }) => [type, value]))
   const month = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'].indexOf(parts.month)
-  let overlay = [-1, 0, 1].map((offset, index) =>
+  const upcoming = calendarView === 'upcoming'
+  let overlay = (upcoming ? [0, 1, 2] : [-1, 0, 1]).map((offset, index) =>
     calendar([16.5, 208, 399][index], new Date(Number(parts.year), month + offset, 1))).join('')
   const quotes = [market?.fx?.USD, market?.fx?.EUR, market?.fx?.GBP, market?.cotton]
   overlay += quotes.map((quote, index) => text(Number.isFinite(quote?.value) ? quote.value.toFixed(2) : '—',
@@ -85,27 +97,33 @@ export function renderSheet(cells, market, username, now = new Date(), showAdmin
     for (let row = 0; row < section.rows; row++) {
       for (const [column, field] of section.fields.entries()) {
         let value = cells[cellKey(section, row, column)]
-        if (!value) continue
+        if (!value || field.print === false) continue
         const y = section.y + row * section.step
         if (field.checkbox) {
           overlay += '<path d="M ' + (field.x + 1.5) + ' ' + (y + 4.5) + ' l 2 2 l 3.5 -4" fill="none" stroke="#111" stroke-width="1.1"/>'
         } else {
           const bold = cells[cellKey(section, row, 99)] === '1'
-          if (measure) measure.font = (bold ? 'bold ' : '') + '8.5px Arial'
+          const twoLines = field.pairedWith != null && cells[cellKey(section,row,field.pairedWith)]
+          const fontSize = twoLines ? 7 : 8.5
+          const baseline = twoLines ? (field.line === 1 ? 3 : 11) : 7.5
+          if (measure) measure.font = (bold ? 'bold ' : '') + fontSize + 'px Arial'
           if (measure && measure.measureText(value).width > field.width) {
             while (value.length && measure.measureText(value + '…').width > field.width) value = value.slice(0, -1)
             value += '…'
           }
-          overlay += text(value, field.x, y + 7.5, 8.5, { bold })
+          overlay += text(value, field.x, y + baseline, fontSize, { bold })
         }
       }
     }
   }
-  const background = showAdminTrackers ? template : template.replace(/<g id="(?:AdminTrackers|AdminTrackerPaymentBand)">[\s\S]*?<\/g>/g,'')
+  let background = showAdminTrackers ? template : template.replace(/<g id="(?:AdminTrackers|AdminTrackerPaymentBand)">[\s\S]*?<\/g>/g,'')
+  if (upcoming) background = background.replace('>Next Month</text>','>In Two Months</text>')
+    .replace('>Current Month</text>','>Next Month</text>')
+    .replace('>Previous Month</text>','>Current Month</text>')
   return background.replace('</svg>', overlay + '</svg>')
 }
 
-export function filledSheet(cells, live, rates, username, showAdminTrackers = true) {
+export function filledSheet(cells, live, rates, username, showAdminTrackers = true, calendarView = 'centered') {
   const front = { ...cells }
   let continuation = ''
   for (const section of sections) {
@@ -129,7 +147,7 @@ export function filledSheet(cells, live, rates, username, showAdminTrackers = tr
     continuation += '<h2>' + escapeText(section.title) + ' (continued)</h2><table><thead><tr>' +
       headings + '</tr></thead><tbody>' + body + '</tbody></table>'
   }
-  let sheet = renderSheet(front,rates,username,undefined,showAdminTrackers)
+  let sheet = renderSheet(front,rates,username,undefined,showAdminTrackers,calendarView)
   if (live.sampling) sheet = sheet.replace('>SAM#</text>', '>SAMPLES</text>')
     .replace('398.9922 450.0176)" class="st2 st7 st12">STATUS</text>', '398.9922 450.0176)" class="st2 st7 st12">SAMPLE TYPE</text>')
   return sheet + (continuation ? '<section class="continuation">' + continuation + '</section>' : '')
