@@ -51,40 +51,98 @@ export function ThreadCalc() {
   )
 }
 
-export function CBMCalc() {
-  const [unit, setUnit] = useState('cm')
-  const [dims, setDims] = useState({ l: '', w: '', h: '', qty: '' })
-  const set = (k, v) => setDims({ ...dims, [k]: v })
-  const factor = unit === 'cm' ? 1 / 1000000 : 0.0254 ** 3
-  const cbm = (parseFloat(dims.l) || 0) * (parseFloat(dims.w) || 0) * (parseFloat(dims.h) || 0) * factor * (parseFloat(dims.qty) || 1)
-  const combos = []
-  const maxCount = Math.ceil(cbm / 28)
-  for (let a=0;a<=maxCount;a++) for (let b=0;b<=maxCount-a;b++) for (let d=0;d<=maxCount-a-b;d++) {
-    const count=a+b+d, capacity=a*28+b*58+d*68
-    if (count && capacity+1e-9>=cbm) combos.push({count,unused:capacity-cbm,label:[[a,'20FT'],[b,'40FT'],[d,'40HQ']].filter(x=>x[0]).map(x=>x.join(' × ')).join(' + ')})
+const emptyCarton = { l: '', w: '', h: '', qty: '', unit: 'cm' }
+const cartonFields = [['l', 'Length'], ['w', 'Width'], ['h', 'Height'], ['qty', 'Carton Qty']]
+
+function cartonVolume(row) {
+  const [length, width, height, qty] = cartonFields.map(([key]) => Number(row[key]))
+  if (![length, width, height].every(value => Number.isFinite(value) && value > 0) || !Number.isSafeInteger(qty) || qty < 1) return 0
+  const meters = row.unit === 'cm' ? 0.01 : 0.0254
+  const volume = length * meters * (width * meters) * (height * meters) * qty
+  return Number.isFinite(volume) ? volume : 0
+}
+
+function estimateContainers(volume) {
+  if (volume <= 15) return 'LCL'
+  const count = Math.ceil((volume - 1e-9) / 68)
+  if (!Number.isSafeInteger(count)) return 'Check load plan'
+  // With the minimum number of containers, replacing 40HQs can lose less than 68 m³.
+  let best = { small: 0, standard: 0, reduction: 0 }
+  for (let small = 0; small <= Math.min(1, count); small++) {
+    for (let standard = 0; standard <= Math.min(6, count - small); standard++) {
+      const reduction = small * 40 + standard * 10
+      if (reduction > best.reduction && count * 68 - reduction + 1e-9 >= volume) {
+        best = { small, standard, reduction }
+      }
+    }
   }
-  combos.sort((a,b)=>a.count-b.count||a.unused-b.unused)
-  const container = cbm <= 15 ? 'LCL' : combos[0]?.label || 'Check load plan'
-  const [copied,setCopied] = useState(false)
-  const copyCbm = async () => { try { await navigator.clipboard.writeText(cbm.toFixed(3));setCopied(true) } catch { setCopied(false) } }
+  return [[best.small, '20FT'], [best.standard, '40FT'], [count - best.small - best.standard, '40HQ']]
+    .filter(([qty]) => qty > 0).map(([qty, type]) => qty + ' × ' + type).join(' + ')
+}
+
+export function CBMCalc() {
+  const [rows, setRows] = useState([{ ...emptyCarton, id: 1 }])
+  const [nextId, setNextId] = useState(2)
+  const [copiedTotal, setCopiedTotal] = useState(null)
+  const volumes = rows.map(cartonVolume)
+  const total = volumes.reduce((sum, volume) => sum + volume, 0)
+  const cartons = rows.reduce((sum, row, index) => sum + (volumes[index] > 0 ? Number(row.qty) : 0), 0)
+  const incomplete = volumes.some((volume, index) => !volume && cartonFields.some(([key]) => rows[index][key] !== ''))
+  const formattedTotal = total.toFixed(3)
+
+  function updateRow(id, key, value) {
+    setCopiedTotal(null)
+    setRows(current => current.map(row => row.id === id ? { ...row, [key]: value } : row))
+  }
+
+  function addRow() {
+    setRows(current => [...current, { ...emptyCarton, id: nextId, unit: current.at(-1).unit }])
+    setNextId(nextId + 1)
+  }
+
+  async function copyTotal() {
+    try {
+      await navigator.clipboard.writeText(formattedTotal)
+      setCopiedTotal(formattedTotal)
+    } catch {
+      setCopiedTotal(null)
+    }
+  }
 
   return (
     <div>
-      <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
-        {['cm', 'inches'].map(u => (
-          <button key={u} className={`btn btn-sm ${unit === u ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setUnit(u)}>{u}</button>
+      <div style={{ maxHeight: '40vh', overflowY: 'auto', display: 'grid', gap: 8 }}>
+        {rows.map((row, index) => (
+          <fieldset key={row.id} style={{ margin: 0, border: '1px solid var(--border, #ddd)', borderRadius: 8, padding: '6px 10px', minWidth: 0 }}>
+            <legend>Carton size {index + 1}</legend>
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+              <label>Unit <select className="input" aria-label={'Unit for carton size ' + (index + 1)} value={row.unit} onChange={e => updateRow(row.id, 'unit', e.target.value)}>
+                <option value="cm">cm</option><option value="inches">inches</option>
+              </select></label>
+              {cartonFields.map(([key, label]) => (
+                <label key={key} style={{ flex: '1 1 65px' }}>{label}
+                  <input className="input" type="number" min={key === 'qty' ? 1 : 0} step={key === 'qty' ? 1 : 'any'} value={row[key]} onChange={e => updateRow(row.id, key, e.target.value)} />
+                </label>
+              ))}
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 6 }}>
+              <span>Subtotal {volumes[index] ? volumes[index].toFixed(3) + ' m³' : '—'}</span>
+              {rows.length > 1 && <button type="button" className="btn btn-secondary btn-sm" aria-label={'Remove carton size ' + (index + 1)} onClick={() => {
+                setCopiedTotal(null)
+                setRows(current => current.filter(item => item.id !== row.id))
+              }}>Remove</button>}
+            </div>
+          </fieldset>
         ))}
       </div>
-      <div className="form-row form-row-2" style={{ marginBottom: 8 }}>
-        <div className="form-group"><label>Length</label><input className="input" type="number" value={dims.l} onChange={e => set('l', e.target.value)} /></div>
-        <div className="form-group"><label>Width</label><input className="input" type="number" value={dims.w} onChange={e => set('w', e.target.value)} /></div>
-        <div className="form-group"><label>Height</label><input className="input" type="number" value={dims.h} onChange={e => set('h', e.target.value)} /></div>
-        <div className="form-group"><label>Carton Qty</label><input className="input" type="number" value={dims.qty} onChange={e => set('qty', e.target.value)} /></div>
-      </div>
-      {cbm > 0 && (
+      <button type="button" className="btn btn-secondary btn-sm" style={{ margin: '10px 0' }} onClick={addRow}>+ Add Carton Size</button>
+      {incomplete && <p role="status">Enter positive dimensions and a whole carton quantity for each size.</p>}
+      {total > 0 && Number.isFinite(total) && (
         <div style={{ background: '#f7f7f5', borderRadius: 6, padding: '10px 14px' }}>
-          <div style={{ fontSize: 18, fontWeight: 700 }}>{cbm.toFixed(3)} m³ <button className="btn btn-secondary btn-sm" onClick={copyCbm} aria-label="Copy CBM">{copied?'Copied':'Copy'}</button></div>
-          <div style={{ fontSize: 11, color: 'var(--text-mid)', marginTop: 4 }}>Estimated loading: <strong>{container}</strong> · usable CBM: 20FT 28, 40FT 58, 40HQ 68. Confirm actual fit with forwarder.</div>
+          <div style={{ fontSize: 18, fontWeight: 700 }}>{incomplete ? 'Subtotal' : 'Total CBM'} {formattedTotal} m³ · {cartons.toLocaleString()} cartons{' '}
+            <button type="button" className="btn btn-secondary btn-sm" onClick={copyTotal} disabled={incomplete} aria-label="Copy total CBM">{copiedTotal === formattedTotal ? 'Copied' : 'Copy'}</button>
+          </div>
+          {!incomplete && <div style={{ fontSize: 11, color: 'var(--text-mid)', marginTop: 4 }}>Estimated loading: <strong>{estimateContainers(total)}</strong> · usable CBM: 20FT 28, 40FT 58, 40HQ 68. Confirm actual fit with forwarder.</div>}
         </div>
       )}
     </div>

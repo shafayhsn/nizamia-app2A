@@ -25,6 +25,7 @@ const CustomReportBuilder = lazy(() => import('./pages/CustomReportBuilder'))
 const Tasks = lazy(() => import('./pages/Tasks'))
 const Production = lazy(() => import('./pages/Production'))
 const Features = lazy(() => import('./pages/Features'))
+const BarcodesLabels = lazy(() => import('./pages/BarcodesLabels'))
 const CostingPage = lazy(() => import('./pages/CostingPage'))
 import { loadSetting } from './lib/settingsStore'
 
@@ -151,6 +152,7 @@ export default function App() {
             <Route path="sampling" element={<RequireRight module="sampling"><SamplingApprovals /></RequireRight>} />
             <Route path="parcels" element={<RequireRight module="parcels"><Parcels /></RequireRight>} />
             <Route path="features" element={<RequireRight module="features"><Features /></RequireRight>} />
+            <Route path="features/barcodes-labels" element={<RequireRight module="features"><BarcodesLabels /></RequireRight>} />
             <Route path="features/costing" element={<RequireRight module="features/costing"><CostingPage /></RequireRight>} />
             <Route path="production" element={<RequireRight module="production"><Production /></RequireRight>} />
             <Route path="tasks" element={<RequireRight module="tasks"><Tasks /></RequireRight>} />
