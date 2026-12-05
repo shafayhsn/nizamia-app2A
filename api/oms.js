@@ -3,10 +3,12 @@ import { staffWorkspace } from '../server/staffWorkspaces.js'
 import { hrAttendance } from '../server/hrAttendance.js'
 import { fulfillment, isFulfillmentAction } from '../server/fulfillment.js'
 import {poReview} from '../server/poReview.js'
-import {accountAction} from '../server/accountActions.js'
+import { dailySheetAuto } from '../server/dailySheetAuto.js'
+import { personalDailySheet } from '../server/personalDailySheet.js'
+import {accountAction,accountColumns} from '../server/accountActions.js'
+import passwordTools from '../server/accountPassword.cjs'
 import { createClient } from '@supabase/supabase-js'
 import { createHmac, timingSafeEqual } from 'node:crypto'
-import passwordTools from '../server/accountPassword.cjs'
 import desktopSyncToken from '../server/desktopSyncToken.cjs'
 
 const key=process.env.SUPABASE_SERVICE_ROLE_KEY
@@ -23,9 +25,9 @@ const session=async req=>{
  const expected=sign(payload)
  if(mac.length!==expected.length||!timingSafeEqual(Buffer.from(mac),Buffer.from(expected)))return null
  let info;try{info=JSON.parse(Buffer.from(payload,'base64url').toString())}catch{return null}
- if(!info.id||!info.exp||Date.now()>info.exp)return null
+ if(typeof info?.id!=='string'||!info.id||!Number.isSafeInteger(info.exp)||Date.now()>=info.exp)return null
  const {data,error}=await baseDb.from('users').select('id,username,email,role,role_id,is_active,is_restricted,deleted_at').eq('id',info.id).maybeSingle()
- if(error||!data||data.is_active===false||(data.is_restricted===true||data.deleted_at))return null
+ if(error||!data||data.is_active===false||data.is_restricted===true||data.deleted_at)return null
  return {...data,channel:info.channel==='Mac'?'Mac':'Web',expires:info.exp}
 }
 const err=(res,code,message)=>res.status(code).json({error:message})
@@ -41,9 +43,15 @@ export default async function handler(req,res){
    const password=String(req.body?.password||'')
    if(!identifier||!password)return err(res,400,'Credentials required')
    const field=identifier.includes('@')?'email':'username'
-   const {data,error}=await db.from('users').select('id,username,email,role,role_id,password_hash,is_active,is_restricted').eq(field,identifier).maybeSingle()
-   if(error||!data||data.is_active===false||data.is_restricted===true)return err(res,401,'Invalid credentials')
-   if(!await passwordTools.verifyPassword(password,data.password_hash))return err(res,401,'Invalid credentials')
+   const {data,error}=await db.from('users').select('id,username,email,role,role_id,password_hash,is_active,is_restricted').eq(field,field==='email'?identifier.toLowerCase():identifier).maybeSingle()
+   if(error)return err(res,503,'Account lookup is temporarily unavailable.')
+   if(!data||data.is_active===false||data.is_restricted===true)return err(res,401,'Invalid username/email or password.')
+   if(!await passwordTools.verifyPassword(password,data.password_hash))return err(res,401,'Invalid username/email or password.')
+   if(process.env.ACCOUNT_PASSWORD_UPGRADE_ENABLED==='true'&&!/^scrypt:[a-f0-9]{32}:[a-f0-9]{128}$/.test(data.password_hash)){
+     const hash=await passwordTools.hashPassword(password)
+     const {error:upgradeError}=await db.from('users').update({password_hash:hash}).eq('id',data.id).eq('password_hash',data.password_hash)
+     if(upgradeError)return err(res,503,'Login temporarily unavailable')
+   }
    const workflow = staffWorkflow(data.role)
    const payload=Buffer.from(JSON.stringify({id:data.id,channel:req.body?.desktopEnrollment===true?'Mac':'Web',exp:Date.now()+8*60*60*1000})).toString('base64url')
    res.setHeader('Set-Cookie',cookieName+'='+payload+'.'+sign(payload)+'; HttpOnly; Secure; SameSite=Strict; Path=/api; Max-Age=28800')
@@ -69,11 +77,31 @@ export default async function handler(req,res){
    res.setHeader('Set-Cookie',cookieName+'=; HttpOnly; Secure; SameSite=Strict; Path=/api; Max-Age=0')
    return res.json({ok:true})
  }
- const user=await session(req)
+ let user=await session(req)
+ if(!user && action==='personalDailySheet'){
+   const token=String(req.headers.authorization||'').match(/^Bearer (\S+)$/i)?.[1]
+   const claim=desktopSyncToken.verifyDesktopSyncToken(key,token)
+   if(claim){
+     const {data,error}=await db.from('users').select('id,role,is_active,is_restricted,deleted_at').eq('id',claim.userId).maybeSingle()
+     if(!error&&data&&data.is_active!==false&&!data.is_restricted&&!data.deleted_at)user={...data,channel:'Mac'}
+   }
+ }
  if(!user)return err(res,401,'Please sign in again to access buyer details')
  db=createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false},global:{headers:{'x-nzos-actor':user.id,'x-nzos-source':user.channel}}})
  if(action==='hrAttendance')return hrAttendance(req,res,db,user)
+ if(action==='personalDailySheet')return personalDailySheet(req,res,db,user)
+ if(action==='dailySheetAuto')return dailySheetAuto(req,res,db,user,staffWorkflow(user.role) ? () => false : hasGrant)
  if(staffWorkflow(user.role))return staffWorkspace(req,res,db,user,action)
+ if(action==='samplingChanges'&&req.method==='POST'){
+   if(!await hasGrant('sampling','view'))return err(res,403,'Sampling access required')
+   const after=req.body.after
+   if(after!==null&&(!Number.isSafeInteger(after)||after<0))return err(res,400,'Invalid checkpoint')
+   const {data,error}=await db.rpc('nzos_sampling_keys',{after_revision:after})
+   if(error)return err(res,503,'Sampling refresh unavailable')
+   // Only return IDs from Sampling. Related tables are invalidated by name, without disclosing their records.
+   const changes=data.changes.filter(([t])=>['samples','sample_comments'].includes(t))
+   return res.json({...data,changes,refreshRelated:data.changes.some(([t])=>!['samples','sample_comments'].includes(t))})
+ }
  if(action==='notificationReads'){
    if(req.method!=='POST')return err(res,405,'Method not allowed')
    if(req.body?.userId!==user.id)return err(res,403,'Session changed')
@@ -99,10 +127,14 @@ export default async function handler(req,res){
    const {error}=await db.rpc('open_edit_session',{actor:user.id,proof:token,expiry:new Date(user.expires).toISOString()})
    return error?err(res,503,'Could not verify the editor'):res.json({token})
  }
+ if(action==='session'||action==='accountProfile'){
+   const {data,error}=await db.from('users').select(accountColumns).eq('id',user.id).maybeSingle()
+   return error||!data?err(res,503,'Account unavailable'):res.json({ok:true,user:data})
+ }
  if(isFulfillmentAction(action))return fulfillment(req,res,db,user,action)
  if(['setPOStage','deletePORecords','readPOHistory','savePurchaseOrder','readPOPage','assignedPOReviews','poApprovers','requestPOReview','approveAssignedPO'].includes(action))return poReview(req,res,db,user,action)
- if(['accountRoleRights','accountSaveRights','accountHistory','accountDelete','accountDirectory','accountRoles','accountList','accountCreate','accountPassword','accountActive','accountRestriction','accountRole'].includes(action))return accountAction(req,res,db,user,action)
- if(action==='session')return res.json({ok:true})
+ if(['accountRoleRights','accountSaveRights','accountHistory','accountDelete','accountDirectory','accountRoles','accountList','accountCreate','accountPassword','accountActive','accountRestriction','accountRole'].includes(action))
+   return accountAction(req,res,db,user,action)
  if(['listCostings','saveCosting','costingHistory','listCostingBatches','saveCostingBatch','assignCostingBatch'].includes(action)){
    const admin=String(user.role||'').toLowerCase()==='admin'
    let canView=admin,canEdit=admin

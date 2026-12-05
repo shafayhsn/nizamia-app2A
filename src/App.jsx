@@ -1,6 +1,6 @@
 import { staffWorkflow } from './lib/staffRoles'
 import React, { useEffect, lazy, Suspense } from 'react'
-import { Routes, Route, Navigate, NavLink, useLocation, useNavigate } from 'react-router-dom'
+import { Routes, Route, Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { AuthProvider, useAuth } from './lib/authContext'
 import { can, MODULES } from './lib/permissions'
 import Layout from './components/layout/Layout'
@@ -22,6 +22,7 @@ const Shipping = lazy(() => import('./pages/Shipping'))
 const Reports = lazy(() => import('./pages/Reports'))
 const PPMeeting = lazy(() => import('./pages/PPMeeting'))
 const CustomReportBuilder = lazy(() => import('./pages/CustomReportBuilder'))
+const MyTodos = lazy(() => import('./pages/MyTodos'))
 const Tasks = lazy(() => import('./pages/Tasks'))
 const Production = lazy(() => import('./pages/Production'))
 const Features = lazy(() => import('./pages/Features'))
@@ -81,28 +82,37 @@ function DesktopDestination({ children }) {
   },[navigate])
   return <React.Fragment key={window.location.protocol==='app2a:'?location.search:''}>{children}</React.Fragment>
 }
-function ProtectedRoute({ children, workspace = false }) {
+function ProtectedRoute({ children, workspace = false, universal = false }) {
   const { user, loading } = useAuth()
+  const location = useLocation()
   if (loading) return <FullScreenLoader />
-  if (!user) return <Navigate to="/login" replace />
+  if (!user) {
+    const openBulkBOM = location.pathname === '/library' && location.search === '?tab=trim-packages'
+    return <Navigate to="/login" state={openBulkBOM ? { openBulkBOM: true } : undefined} replace />
+  }
   const staff = staffWorkflow(user.role)
-  if (workspace !== Boolean(staff)) return <Navigate to={staff?.path || '/dashboard'} replace />
+  if (!universal && workspace !== Boolean(staff)) return <Navigate to={staff?.path || '/dashboard'} replace />
   return children
 }
 
-function StaffLayout() {
+function StaffLayout({ todos = false }) {
   const { user, logout } = useAuth()
   const workspace = staffWorkflow(user.role)
   const location = useLocation()
-  if(location.pathname!==workspace.path)return <Navigate replace to={workspace.path}/>
-  return <div className="hr-shell">
+  if(!todos && location.pathname!==workspace.path)return <Navigate replace to={workspace.path}/>
+  return <div className="hr-shell" style={todos ? {display:"grid",gridTemplateColumns:"190px minmax(0,1fr)",height:"100dvh"} : undefined}>
     <aside aria-label="Sidebar">
       <strong>NZOS</strong>
-      <nav><NavLink to={workspace.path}>{workspace.title}</NavLink></nav>
+      <nav style={{display:"grid",gap:12}}><NavLink to={workspace.path}>{workspace.title}</NavLink><NavLink to="/my-todos">My To-Dos</NavLink></nav>
       <button className="btn btn-secondary" onClick={logout}>Sign out</button>
     </aside>
-    <main>{workspace.path==='/hr' ? <HrAttendance /> : <StaffWorkspace key={user.id+':'+workspace.path} user={user} title={workspace.title}/>}</main>
+    <main style={todos ? {height:'100dvh',overflow:'hidden',padding:0} : undefined}>{todos ? <Outlet /> : workspace.path==='/hr' ? <HrAttendance /> : <StaffWorkspace key={user.id} user={user} title={workspace.title}/>}</main>
   </div>
+}
+
+function DailySheetLayout() {
+  const { user } = useAuth()
+  return staffWorkflow(user.role) ? <StaffLayout todos /> : <DesktopDestination><Layout /></DesktopDestination>
 }
 
 function DashboardEntry() {
@@ -141,6 +151,9 @@ export default function App() {
         <Suspense fallback={<PageLoader />}><Routes>
           <Route path="/login" element={<Login />} />
           <Route path="/hr" element={<ProtectedRoute workspace><StaffLayout /></ProtectedRoute>} />
+          <Route path="/my-todos" element={<ProtectedRoute universal><DailySheetLayout /></ProtectedRoute>}>
+            <Route index element={<MyTodos />} />
+          </Route>
           <Route path="/staff/*" element={<ProtectedRoute workspace><StaffLayout /></ProtectedRoute>} />
           <Route path="/" element={<ProtectedRoute><DesktopDestination><Layout /></DesktopDestination></ProtectedRoute>}>
             <Route index element={<Navigate to="/dashboard" replace />} />

@@ -51,6 +51,31 @@ const staffActions={
 const restrictedStaff=role=>Object.hasOwn(staffActions,String(role||'').toLowerCase())
 let onlineWebSession=null
 let onlineSyncSession=null
+let dailySheetStore
+function localDailySheet() {
+ return dailySheetStore ||= require('./dailySheetLocal.cjs').createDailySheetStore(path.join(app.getPath('userData'),'daily-sheets'))
+}
+async function synchronizeDailySheet(user) {
+ if(!user || !net.isOnline())return false
+ const cookie=onlineWebSession?.id===user.id?onlineWebSession:null
+ const session=onlineSyncSession?.identity===user.id&&onlineSyncSession.expiresAt>Date.now()?onlineSyncSession:null
+ const isCurrent=()=>desktopAuth?.status().user?.id===user.id &&
+  (cookie&&onlineWebSession===cookie || session&&onlineSyncSession===session&&session.expiresAt>Date.now())
+ if(!isCurrent())return false
+ return localDailySheet().sync(user,async input=>{
+  const endpoint=new URL('/api/oms',APP_URL)
+  const headers=session?{Authorization:'Bearer '+session.token}:{Cookie:cookie.cookie}
+  if(!input)endpoint.searchParams.set('action','personalDailySheet')
+  else headers['Content-Type']='application/json'
+  const response=await fetch(endpoint,{headers,method:input?'POST':'GET',redirect:'error',signal:AbortSignal.timeout(8000),
+   ...(input?{body:JSON.stringify({action:'personalDailySheet',...input})}:{})})
+  if(!response.ok)throw Error('Daily sheet cloud sync unavailable')
+  return response.json()
+ },isCurrent)
+}
+const dailySheetTimer=setInterval(()=>void synchronizeDailySheet(desktopAuth?.status().user).catch(()=>{}),30000)
+dailySheetTimer.unref?.()
+
 const {createOfflineSyncClient}=require('./offlineSyncClient.cjs')
 const {createOfflineSyncCoordinator}=require('./offlineSyncCoordinator.cjs')
 const {createDesktopSyncLoop}=require('./desktopSyncLoop.cjs')
@@ -461,6 +486,60 @@ app.whenReady().then(async () => {
           activateOnlineSession(data.user,cloudSessionStore?.read(data.user.id))
         }
       }else if(input.action==='logout'){const user=desktopAuth.status().user;if(user)cloudSessionStore?.clear(user.id);clearOnlineSession();data=desktopAuth.logout();}else return Response.json({error:'Unknown action'},{status:400});rebuildMenu();return Response.json({data},{headers:{'Cache-Control':'no-store'}})}catch(error){return Response.json({error:error.message},{status:401})}
+    }
+    const dailyAction=url.pathname==='/api/oms'?url.searchParams.get('action'):null
+    if(dailyAction==='printDailySheet'){
+      if(!desktopAuth?.isAuthenticated())return new Response(null,{status:401})
+      if(request.method!=='POST')return new Response(null,{status:405})
+      let printWindow
+      try{
+        const raw=await request.text()
+        if(Buffer.byteLength(raw)>4000000)return new Response(null,{status:413})
+        const {html}=JSON.parse(raw)
+        if(typeof html!=='string'||!html.startsWith('<html><head>'))return new Response(null,{status:400})
+        const safeHtml=html.replace('<head>', "<head><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">")
+        printWindow=new BrowserWindow({show:false,webPreferences:{sandbox:true,nodeIntegration:false,contextIsolation:true,webSecurity:true}})
+        printWindow.webContents.setWindowOpenHandler(()=>({action:'deny'}))
+        printWindow.webContents.on('will-navigate',event=>event.preventDefault())
+        await printWindow.loadURL('data:text/html;charset=utf-8,'+encodeURIComponent(safeHtml))
+        const result=await new Promise(resolve=>printWindow.webContents.print({printBackground:true,pageSize:'A4',margins:{marginType:'none'}},
+          (ok,reason)=>resolve({ok,reason})))
+        return result.ok||/cancel/i.test(result.reason||'')?new Response(null,{status:204}):new Response(null,{status:503})
+      }catch{return new Response(null,{status:503})}
+      finally{if(printWindow&&!printWindow.isDestroyed())printWindow.destroy()}
+    }
+    if(dailyAction==='personalDailySheet'||dailyAction==='dailySheetAuto'){
+      const actor=desktopAuth?.status().user
+      if(!desktopAuth?.isAuthenticated()||!actor)return Response.json({error:'Local login required'},{status:401})
+      const headers={'Cache-Control':'no-store'}
+      try{
+        if(dailyAction==='dailySheetAuto'){
+          if(request.method!=='GET')return new Response(null,{status:405})
+          const ids=[...new Set(String(url.searchParams.get('sections')||'').split(','))]
+          if(!ids.length||ids.length>4||ids.some(id=>!['containers','current','sampling','parcels'].includes(id)))
+            return Response.json({error:'Unknown tracker'},{status:400})
+          const directory=getDatabaseDirectory()
+          await enforceLocalDataScope(directory)
+          const data=await require('./dailySheetTrackers.cjs').localTrackers(directory,actor,ids)
+          if(desktopAuth.status().user?.id!==actor.id)return new Response(null,{status:403})
+          return Response.json(data,{headers})
+        }
+        if(request.method==='GET'){
+          const synced=await synchronizeDailySheet(actor)
+          const rows=await localDailySheet().read(actor)
+          if(desktopAuth.status().user?.id!==actor.id)return new Response(null,{status:403})
+          return Response.json({data:rows.map(({cell_key,cell_value})=>({cell_key,cell_value})),synced},{headers})
+        }
+        if(request.method!=='POST')return new Response(null,{status:405})
+        const raw=await request.text()
+        if(Buffer.byteLength(raw)>1048576)return new Response(null,{status:413})
+        const input=JSON.parse(raw)
+        if(input.action!==dailyAction||input.accountId!==actor.id||desktopAuth.status().user?.id!==actor.id)
+          return new Response(null,{status:403})
+        await localDailySheet().save(actor,input.cells)
+        const synced=await synchronizeDailySheet(actor)
+        return Response.json({ok:true,synced},{headers})
+      }catch(error){return Response.json({error:error.message},{status:503,headers})}
     }
     if(url.pathname.startsWith('/api/')&&desktopAuth?.isAuthenticated()){
       const member=desktopAuth.status().user

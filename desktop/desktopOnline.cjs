@@ -16,7 +16,7 @@ async function marketRates(method, fetchRates = fetch) {
     for (const code of ['USD','EUR','GBP']) {
       if (dated(data.fx?.[code])) fx[code] = {value:data.fx[code].value,date:data.fx[code].date}
     }
-    const cotton = dated(data.cotton) ? {value:data.cotton.value,date:data.cotton.date} : null
+    const cotton = dated(data.cotton) ? {value:data.cotton.value,date:data.cotton.date,source:data.cotton.source} : null
     if (!cotton && !Object.keys(fx).length) throw Error('No dated quotes available')
     return Response.json({fx,cotton})
   } catch {

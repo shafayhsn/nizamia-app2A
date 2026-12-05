@@ -4,13 +4,18 @@ import { readFileSync } from 'node:fs'
 import { staffWorkflow } from '../src/lib/staffRoles.js'
 import { MODULES, can } from '../src/lib/permissions.js'
 
-test('every signed-in page has a role setting, inherits one, or has an admin-only rule', () => {
+test('every signed-in page has an explicit access rule', () => {
   const routes = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8')
   const keys = new Set(MODULES.map(page => page.key))
   for (const [, path, element] of routes.matchAll(/<Route path="([^"]+)" element=\{(.*?)\} \/>/g)) {
     if (['/login', '*'].includes(path)) continue
     if (['/hr','/staff/*'].includes(path)) {
       assert.match(element, /<ProtectedRoute workspace><StaffLayout/)
+      continue
+    }
+    if (path === '/my-todos') {
+      assert.equal(element, '<ProtectedRoute universal><DailySheetLayout /></ProtectedRoute>')
+      assert.match(routes, /<Route index element=\{<MyTodos \/>\} \/>/)
       continue
     }
     const inheritedKeys = { 'settings/users': 'settings', 'settings/hr': 'settings', 'features/barcodes-labels': 'features' }

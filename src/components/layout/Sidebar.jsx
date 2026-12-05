@@ -7,7 +7,7 @@ import { can } from '../../lib/permissions'
 import {
   Factory, BarChart3, LayoutDashboard, ShoppingBag, ShoppingCart, Users, Truck,
   BookOpen, ChevronLeft, ChevronRight, Blocks, Settings,
-  UserCircle, ClipboardCheck, Send, CalendarCheck, CalendarDays, LogOut, X, Clock3, Circle,
+  UserCircle, ListTodo, ClipboardCheck, Send, CalendarCheck, CalendarDays, LogOut, X, Clock3, Circle,
 } from 'lucide-react'
 import nizamiaLogoFull from '../../assets/nizamia-logo-full.png'
 import nizamiaLogoMark from '../../assets/nizamia-logo-mark.png'
@@ -215,8 +215,8 @@ export default function Sidebar({ onOpenDeadlines }) {
               <div style={{ fontSize: 12, color: '#111827', fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{currentName}</div>
             </div>}
             {!collapsed && (
-              <button onClick={e => { e.stopPropagation(); logout() }} title="Logout" style={{
-                background: 'none', border: 'none', cursor: 'pointer', color: '#6b7280',
+              <button onClick={e => { e.stopPropagation(); logout() }} title="Logout" aria-label="Logout" style={{
+                background: 'none', border: 'none', cursor: 'pointer', color: '#dc2626',
                 padding: 5, display: 'flex', borderRadius: 6, flexShrink: 0,
               }}
                 onMouseEnter={e => e.currentTarget.style.background = SB_HOVER}
@@ -231,6 +231,7 @@ export default function Sidebar({ onOpenDeadlines }) {
           {!collapsed && (
             <div style={{ display: 'flex', justifyContent: 'space-around', padding: '6px 4px 2px' }}>
               {[
+                { icon: ListTodo, label: 'My To-Dos', action: () => navigate('/my-todos') },
                 { icon: CalendarDays, label: 'Deadlines', action: onOpenDeadlines },
                 { icon: Settings, label: 'Settings', action: () => navigate('/settings'), module: 'settings' },
                 { icon: Blocks, label: 'Features', module: 'features', action: () => navigate('/features') },
@@ -238,7 +239,7 @@ export default function Sidebar({ onOpenDeadlines }) {
                 const allowed = !module || can(userRole, module, 'view')
                 if (!allowed) return null
                 return (
-                  <button key={label} title={allowed ? label : 'No permission'} onClick={allowed ? action : undefined} disabled={!allowed} style={{
+                  <button key={label} aria-label={label} title={allowed ? label : 'No permission'} onClick={allowed ? action : undefined} disabled={!allowed} style={{
                     background: 'none', border: 'none', cursor: allowed ? 'pointer' : 'not-allowed',
                     color: allowed ? '#9ca3af' : '#d1d5db', padding: 6, borderRadius: 6, display: 'flex', opacity: allowed ? 1 : .75,
                   }}
@@ -256,6 +257,7 @@ export default function Sidebar({ onOpenDeadlines }) {
             <>
               <div style={{ height: 1, background: SB_BORDER, margin: '2px 6px 6px' }} />
               {[
+                { icon: ListTodo, label: 'My To-Dos', action: () => navigate('/my-todos') },
                 { icon: CalendarDays, label: 'Deadlines', action: onOpenDeadlines },
                 { icon: Settings, label: 'Settings', action: () => navigate('/settings'), module: 'settings' },
                 { icon: Blocks, label: 'Features', module: 'features', action: () => navigate('/features') },
@@ -264,11 +266,11 @@ export default function Sidebar({ onOpenDeadlines }) {
                 const allowed = !module || can(userRole, module, 'view')
                 if (!allowed) return null
                 return (
-                  <button key={label} title={allowed ? label : 'No permission'} onClick={allowed ? action : undefined} disabled={!allowed} style={{
+                  <button key={label} aria-label={label} title={allowed ? label : 'No permission'} onClick={allowed ? action : undefined} disabled={!allowed} style={{
                     display: 'flex', alignItems: 'center', justifyContent: 'center',
                     padding: '9px 0', background: 'none', border: 'none',
                     cursor: allowed ? 'pointer' : 'not-allowed', width: '100%', borderRadius: 7,
-                    color: allowed ? SB_TEXT : '#d1d5db', opacity: allowed ? 1 : .75,
+                    color: label === 'Logout' ? '#dc2626' : allowed ? SB_TEXT : '#d1d5db', opacity: allowed ? 1 : .75,
                   }}
                     onMouseEnter={e => { if (allowed) e.currentTarget.style.background = SB_HOVER }}
                     onMouseLeave={e => { if (allowed) e.currentTarget.style.background = 'transparent' }}
