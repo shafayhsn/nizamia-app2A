@@ -1,3 +1,4 @@
+import { dailySheetDate } from '../lib/dailySheetDate'
 import { isAdminTracker } from '../lib/dailySheetAccess'
 import { getISOWeek } from 'date-fns'
 import template from './dailySheet.svg?raw'
@@ -18,10 +19,11 @@ export const sections = [
   { id: 'current', title: 'Current Orders', y: 289, step: 18, rows: 8, fields: [
     textField('Customer', 16.5, 135),
     textField('Batch / Style Nr', 144.8, 310),
-    textField('PO# / # of POs', 320.4, 391),
-    { ...textField('Delivery Date', 398.8, 468), pairedWith: 5, line: 1 },
+    textField('PO# / # of POs', 316.3, 354),
+    { ...textField('Delivery Date', 398.8, 468), pairedWith: 5, line: 1, date: true },
     { ...checkbox(0), print: false },
     { ...textField('Status', 398.8, 468), pairedWith: 3, line: 2 },
+    textField('Quantity', 361.8, 391),
   ] },
   { id: 'containers', title: 'Container Tracker', y: 461.1, step: 19.15, rows: 5, fields: [textField('Container #', 16.5, 135), ...status(143, 201)] },
   { id: 'payments', title: 'Payment Tracker', y: 575.8, step: 19.05, rows: 4, fields: [textField('Payment', 16.5, 135), ...status(143, 201)] },
@@ -88,7 +90,7 @@ export function renderSheet(cells, market, username, now = new Date(), showAdmin
   const quotes = [market?.fx?.USD, market?.fx?.EUR, market?.fx?.GBP, market?.cotton]
   overlay += quotes.map((quote, index) => text(Number.isFinite(quote?.value) ? quote.value.toFixed(2) : '—',
     [40.25, 127.18, 212.61, 284.88][index], 822.9, 9.37, { bold: true })).join('')
-  overlay += text('Printed on: ' + parts.day + '-' + parts.month + '-' + parts.year + ' | ' + parts.hour + ':' + parts.minute, 397.8, 812.1, 9.37)
+  overlay += text('Printed on: ' + parts.day + '-' + parts.month + '-' + parts.year.slice(-2) + ' | ' + parts.hour + ':' + parts.minute, 397.8, 812.1, 9.37)
   overlay += text('User: ' + username.slice(0, 30), 397.8, 823.8, 9.37)
   const measure = document.createElement('canvas').getContext('2d')
   if (measure) measure.font = '8.5px Arial'
@@ -98,6 +100,7 @@ export function renderSheet(cells, market, username, now = new Date(), showAdmin
       for (const [column, field] of section.fields.entries()) {
         let value = cells[cellKey(section, row, column)]
         if (!value || field.print === false) continue
+        if (field.date) value = dailySheetDate(value)
         const y = section.y + row * section.step
         if (field.checkbox) {
           overlay += '<path d="M ' + (field.x + 1.5) + ' ' + (y + 4.5) + ' l 2 2 l 3.5 -4" fill="none" stroke="#111" stroke-width="1.1"/>'
@@ -143,7 +146,7 @@ export function filledSheet(cells, live, rates, username, showAdminTrackers = tr
     const headings = section.fields.filter(field => !field.checkbox)
       .map(field => '<th>' + escapeText(automatic ? liveLabel(section,field) : field.label) + '</th>').join('')
     const body = overflow.map(row => '<tr' + (cells[row.id] === '1' ? ' class="priority"' : '') + '>' +
-      row.cells.map((value,index) => section.fields[index].checkbox ? '' : '<td>' + escapeText(value) + '</td>').join('') + '</tr>').join('')
+      row.cells.map((value,index) => section.fields[index].checkbox ? '' : '<td>' + escapeText(section.fields[index].date ? dailySheetDate(value) : value) + '</td>').join('') + '</tr>').join('')
     continuation += '<h2>' + escapeText(section.title) + ' (continued)</h2><table><thead><tr>' +
       headings + '</tr></thead><tbody>' + body + '</tbody></table>'
   }

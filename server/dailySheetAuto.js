@@ -1,3 +1,4 @@
+import { dailySheetDate } from '../src/lib/dailySheetDate.js'
 import { mayViewDailyTracker } from '../src/lib/dailySheetAccess.js'
 import { createHash } from 'node:crypto'
 import { splitShippingNotes } from '../src/lib/shippingNotes.js'
@@ -85,27 +86,37 @@ export function currentOrderRows(orders, memberships, batches, shipments, bookin
   const groups = new Map()
   for (const order of orders) {
     const stored = token(order.status)
-    if (['draft','cancelled','canceled'].includes(stored)) continue
-    const quantity = Number(order.total_qty)
-    const delivered = shipped.get(order.id) || 0
-    const shortage = short.get(order.id) || 0
-    if ((shortage > 0 && quantity > 0 && delivered + shortage >= quantity) ||
-        (order.status_manual_override ? stored === 'shipped' : quantity > 0 && delivered >= quantity)) continue
-    const status = order.status_manual_override ? order.status : quantity > 0 && (booked.get(order.id) || 0) >= quantity ? 'Booked' : 'Active'
+    if (['draft','cancelled','canceled','shipped'].includes(stored)) continue
+    const delivered = Math.max(0,shipped.get(order.id) || 0)
+    const shortage = Math.max(0,short.get(order.id) || 0)
+    const remaining = Number(order.total_qty) - delivered - shortage
+    if (!(remaining > 0)) continue
+    const bookedBalance = Math.min(remaining,Math.max(0,(booked.get(order.id) || 0) - delivered - shortage))
+    const weights = order.status_manual_override && order.status
+      ? [[order.status,remaining]]
+      : [['Active',remaining - bookedBalance],['Booked',bookedBalance]]
     const batchId = batchByOrder.get(order.id)
     const customer = clean(order.buyer_name) || 'Unknown customer'
     const style = clean(order.style_number)
     const key = JSON.stringify([token(customer), batchId ? 'batch' : 'style', batchId || token(style) || order.id])
     if (!groups.has(key)) groups.set(key,{ customer, batch: batchById.get(batchId), style, orders: [] })
-    groups.get(key).orders.push({ ...order, status })
+    groups.get(key).orders.push({ ...order, remaining, weights })
   }
   return [...groups.entries()].map(([key, group]) => {
     const pos = unique(group.orders.map(order => order.po_number))
     const dates = unique(group.orders.map(order => order.ship_date))
     const label = group.batch || (group.orders.length > 1 && pos.length > 1 ? 'Batch · ' + group.style : group.style)
+    const totals = new Map()
+    let quantity = 0
+    for (const order of group.orders) {
+      quantity += order.remaining
+      for (const [status,weight] of order.weights) totals.set(status,(totals.get(status) || 0) + weight)
+    }
+    const status = [...totals].sort(([a,qtyA],[b,qtyB]) => qtyB - qtyA || compare(a,b))[0][0]
     return liveRow('current',key,[group.customer,label,pos.length > 1 ? pos.length + ' POs' : pos[0] || '',
-      dates[0] || '', '', unique(group.orders.map(order => order.status)).join(' / ')],
-      unique(group.orders.map(order => [order.style_number, order.po_number && 'PO ' + order.po_number, order.ship_date].filter(Boolean).join(' · '))))
+      dates[0] || '', '', status, quantity.toLocaleString('en-US')],
+      unique(group.orders.map(order => [order.style_number, order.po_number && 'PO ' + order.po_number,
+        dailySheetDate(order.ship_date), order.remaining.toLocaleString('en-US') + ' pcs open'].filter(Boolean).join(' · '))))
   }).sort((a,b) => compare(a.cells[3] || '9999', b.cells[3] || '9999') || compare(a.cells[0],b.cells[0]))
 }
 

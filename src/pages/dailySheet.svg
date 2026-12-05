@@ -268,11 +268,12 @@
 	<line class="st1" x1="201.5" y1="284.5" x2="584" y2="284.5"/>
 	<text transform="matrix(1 0 0 1 16.3902 269.6372)" class="st2 st7 st8">CURRENT ORDERS</text>
 	<text transform="matrix(1 0 0 1 144.7637 278.3408)" class="st2 st7 st12">BATCH / STYLE NR</text>
-	<text transform="matrix(1 0 0 1 320.3506 278.3408)" class="st2 st7 st12">PO# / #OF POS</text>
-	<text transform="matrix(1 0 0 1 398.8105 278.3408)" class="st2 st7 st12">DELIVERY DATE</text>
+	<text transform="matrix(1 0 0 1 361.8105 278.3408)" class="st2 st7 st12">QUANTITY</text>
+	<text transform="matrix(1 0 0 1 316.2919 278.6152)" class="st2 st7 st12">PO#/ #OF POS</text>
+	<text transform="matrix(1 0 0 1 398.7841 278.3408)" class="st2 st7 st12">DELIVERY DATE / STATUS</text>
 	<text transform="matrix(1 0 0 1 476.2842 278.3408)" class="st2 st7 st12">STATUS</text>
 	<line class="st11" x1="203.7" y1="302.5" x2="584" y2="302.5"/>
-	<line class="st11" x1="393.5" y1="284.9" x2="393.5" y2="428.8"/>
+	<line class="st11" x1="356" y1="284.9" x2="356" y2="428.8"/>
 	<line class="st11" x1="203.7" y1="320.5" x2="584" y2="320.5"/>
 	<line class="st11" x1="203.7" y1="338.5" x2="584" y2="338.5"/>
 	<line class="st11" x1="203.7" y1="356.5" x2="584" y2="356.5"/>
@@ -305,9 +306,10 @@
 			C476.8,416.5,477.6,415.7,478.7,415.7z"/>
 		<line class="st1" x1="470.8" y1="257.1" x2="470.8" y2="428.8"/>
 	</g>
-	<line class="st11" x1="312.9" y1="284.5" x2="312.9" y2="428.8"/>
 	<text transform="matrix(1 0 0 1 476.4145 269.6372)" class="st2 st7 st8">EXPECTED ORDERS</text>
 	<line class="st1" x1="11.3" y1="284.5" x2="203" y2="284.5"/>
+	<line class="st11" x1="356" y1="456.6" x2="356" y2="507.7"/>
+	<line class="st11" x1="312.9" y1="428.8" x2="312.9" y2="284.5"/>
 </g>
 <g id="Trackers">
 	<g id="AdminTrackerPaymentBand"><rect x="11.3" y="551.4" class="st6" width="192.1" height="19"/></g>
@@ -686,4 +688,5 @@
 		c0.1-0.4-0.1-0.7-0.4-0.9c-0.2-0.1-0.5-0.2-0.8-0.2c-0.4,0-0.7,0.1-1,0.2c-0.3,0.2-0.4,0.4-0.5,0.7c-0.1,0.3,0,0.4,0.2,0.6
 		C577,823.1,577.3,823.2,577.7,823.3z"/>
 </g>
+<line class="st11" x1="393.5" y1="428.8" x2="393.5" y2="284.9"/>
 </svg>
