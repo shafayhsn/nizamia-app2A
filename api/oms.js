@@ -3,6 +3,7 @@ import { staffWorkspace } from '../server/staffWorkspaces.js'
 import { hrAttendance } from '../server/hrAttendance.js'
 import { fulfillment, isFulfillmentAction } from '../server/fulfillment.js'
 import {poReview} from '../server/poReview.js'
+import { personalDailySheet } from '../server/personalDailySheet.js'
 import {accountAction,accountColumns} from '../server/accountActions.js'
 import passwordTools from '../server/accountPassword.cjs'
 import { createClient } from '@supabase/supabase-js'
@@ -80,6 +81,7 @@ export default async function handler(req,res){
  db=createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false},global:{headers:{'x-nzos-actor':user.id,'x-nzos-source':user.channel}}})
  if(action==='hrAttendance')return hrAttendance(req,res,db,user)
  if(staffWorkflow(user.role))return staffWorkspace(req,res,db,user,action)
+ if(action==='personalDailySheet')return personalDailySheet(req,res,db,user)
  if(action==='samplingChanges'&&req.method==='POST'){
    if(!await hasGrant('sampling','view'))return err(res,403,'Sampling access required')
    const after=req.body.after

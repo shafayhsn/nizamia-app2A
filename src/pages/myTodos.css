@@ -1,0 +1,19 @@
+.my-todos{flex:1;min-height:0;overflow:auto;padding:0 24px 24px;background:#f8f9fb;color:#171a2c}
+.my-todos-toolbar{position:sticky;top:0;z-index:1;display:flex;align-items:center;flex-wrap:wrap;gap:8px;background:#f8f9fb;padding:14px 0}
+.my-todos-toolbar h1{font-size:22px;margin:0 auto 0 0}
+.my-todos-toolbar [role=status]{font-size:13px;color:#525b6a}
+.my-todos [role=alert]{color:#b91c1c}
+.my-todos-grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:12px;align-items:start}
+.todo-section{grid-column:span 4;border:1px solid #dfe3e8;background:white;border-radius:8px;overflow:auto}
+.todo-current,.todo-sampling{grid-column:span 8}
+.todo-section table{width:100%;border-collapse:collapse;table-layout:fixed}
+.todo-section caption{text-align:left;font-weight:700;padding:9px 12px;background:#eef1f5}
+.todo-section th{font-size:11px;text-align:left;padding:5px;color:#485264}
+.todo-section td{border:1px solid #e7e9ee;padding:0 4px;height:28px}
+.todo-section td:has(input[type=checkbox]){text-align:center}
+.todo-section input[type=text]{width:100%;min-width:0;border:0;background:transparent;padding:4px;color:inherit;font:inherit}
+.todo-section input:focus-visible{outline:2px solid #2563eb;outline-offset:-1px}
+@media(max-width:950px){.todo-section{grid-column:span 6}.todo-current,.todo-sampling{grid-column:span 12}}
+@media(max-width:630px){.my-todos{padding:0 12px 12px}.todo-section{grid-column:span 12}.todo-current table{min-width:450px}}
+.todo-calendar{display:block;width:min(100%,900px);margin:16px auto 0;background:white}
+.todo-section th.todo-done{width:42px;text-align:center}

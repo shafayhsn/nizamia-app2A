@@ -22,6 +22,7 @@ const Shipping = lazy(() => import('./pages/Shipping'))
 const Reports = lazy(() => import('./pages/Reports'))
 const PPMeeting = lazy(() => import('./pages/PPMeeting'))
 const CustomReportBuilder = lazy(() => import('./pages/CustomReportBuilder'))
+const MyTodos = lazy(() => import('./pages/MyTodos'))
 const Tasks = lazy(() => import('./pages/Tasks'))
 const Production = lazy(() => import('./pages/Production'))
 const Features = lazy(() => import('./pages/Features'))
@@ -148,6 +149,7 @@ export default function App() {
             <Route path="features/barcodes-labels" element={<RequireRight module="features"><BarcodesLabels /></RequireRight>} />
             <Route path="features/costing" element={<RequireRight module="features/costing"><CostingPage /></RequireRight>} />
             <Route path="production" element={<RequireRight module="production"><Production /></RequireRight>} />
+            <Route path="my-todos" element={<MyTodos />} />
             <Route path="tasks" element={<RequireRight module="tasks"><Tasks /></RequireRight>} />
             <Route path="reports" element={<RequireRight module="reports"><Reports /></RequireRight>} />
             <Route path="reports/pp-meeting" element={<RequireRight module="reports/pp-meeting"><PPMeeting /></RequireRight>} />

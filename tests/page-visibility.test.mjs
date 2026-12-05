@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { staffWorkflow } from '../src/lib/staffRoles.js'
 import { MODULES, can } from '../src/lib/permissions.js'
 
-test('every signed-in page has its own role setting or an admin-only rule', () => {
+test('every signed-in page has an explicit access rule', () => {
   const routes = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8')
   const keys = new Set(MODULES.map(page => page.key))
   for (const [, path, element] of routes.matchAll(/<Route path="([^"]+)" element=\{(.*?)\} \/>/g)) {
@@ -13,7 +13,12 @@ test('every signed-in page has its own role setting or an admin-only rule', () =
       assert.match(element, /<ProtectedRoute workspace><StaffLayout/)
       continue
     }
-    const key = ['settings/users','settings/hr'].includes(path) ? 'settings' : path.replace(/\/\*$/, '')
+    if (path === 'my-todos') {
+      assert.match(routes, /<Route path="\/" element=\{<ProtectedRoute><Layout \/><\/ProtectedRoute>\}>[\s\S]*?<Route path="my-todos" element=\{<MyTodos \/>\}/)
+      continue
+    }
+    const inheritedKeys = { 'settings/users': 'settings', 'settings/hr': 'settings', 'features/barcodes-labels': 'features' }
+    const key = inheritedKeys[path] ?? path.replace(/\/\*$/, '')
     assert.ok(keys.has(key), path)
     if (path === 'dashboard') assert.match(element, /DashboardEntry/)
     else assert.ok(element.includes('RequireRight module="' + key + '"'), path)

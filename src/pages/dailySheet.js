@@ -1,0 +1,97 @@
+import { getISOWeek } from 'date-fns'
+import template from './dailySheet.svg?raw'
+
+const textField = (label, x, end) => ({ label, x, width: end - x })
+const checkbox = x => ({ label: 'Done', x, checkbox: true })
+const status = (x, end) => [checkbox(x), textField('Status', x + 12, end)]
+
+export const sections = [
+  { id: 'workleft', title: 'Work Priorities', y: 63.3, step: 18, rows: 11, fields: [checkbox(16.6), textField('Priority', 28, 201)] },
+  { id: 'workright', title: 'Work Priorities (continued)', y: 63.3, step: 18, rows: 11, fields: [checkbox(209), textField('Priority', 220, 468)] },
+  { id: 'personal', title: 'Personal', y: 63.3, step: 18, rows: 11, fields: [checkbox(476.5), textField('To-do', 488, 582)] },
+  { id: 'expected', title: 'Expected Orders', y: 289, step: 18, rows: 8, fields: [textField('Customer', 16.5, 135), ...status(143, 201)] },
+  { id: 'current', title: 'Current Orders', y: 289, step: 18, rows: 8, fields: [textField('Customer', 208.5, 247), textField('Batch / Style Nr', 252, 349), textField('PO# / # of POs', 354, 392), textField('Delivery Date', 397, 469), ...status(476.5, 582)] },
+  { id: 'containers', title: 'Container Tracker', y: 461.1, step: 19.15, rows: 5, fields: [textField('Container #', 16.5, 135), ...status(143, 201)] },
+  { id: 'payments', title: 'Payment Tracker', y: 575.8, step: 19.05, rows: 4, fields: [textField('Payment', 16.5, 135), ...status(143, 201)] },
+  { id: 'sampling', title: 'Sampling Tracker', y: 461.6, step: 19.04, rows: 10, fields: [textField('Customer', 208.5, 311), textField('# of Styles', 316, 349), textField('SAM#', 354, 392), ...status(399, 468)] },
+  { id: 'costings', title: 'Pending Costings', y: 461.1, step: 19.15, rows: 5, fields: [checkbox(476.5), textField('Customer / Batch', 488, 582)] },
+  { id: 'parcels', title: 'Parcels Tracker', y: 575.8, step: 19.05, rows: 4, fields: [checkbox(476.5), textField('Parcel', 488, 582)] },
+]
+export const cellKey = (section, row, column) => [section.id, row, column].join('-')
+
+const escapeText = value => String(value).replace(/[&<>]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[char])
+const text = (value, x, y, size, { bold = false, centered = false, color = '#111' } = {}) =>
+  '<text x="' + x + '" y="' + y + '" font-family="Arial, sans-serif" font-size="' + size + '" fill="' + color + '"' +
+  (bold ? ' font-weight="700"' : '') + (centered ? ' text-anchor="middle"' : '') + '>' + escapeText(value) + '</text>'
+
+const dayFormat = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Karachi', year: 'numeric', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+const monthFormat = new Intl.DateTimeFormat('en', { month: 'long' })
+function calendar(left, first) {
+  const start = new Date(first)
+  start.setDate(1 - (first.getDay() + 6) % 7)
+  let output = text(monthFormat.format(first), left + 84, 665.3, 13.5, { bold: true, centered: true })
+  for (let week = 0; week < 6; week++) {
+    const monday = new Date(start)
+    monday.setDate(start.getDate() + week * 7)
+    const y = 699 + week * 18.24
+    if (week > 0 && monday.getMonth() !== first.getMonth()) break
+    output += text(getISOWeek(monday), left + 2, y - 4.5, 6.75)
+    for (let index = 0; index < 7; index++) {
+      const date = new Date(monday)
+      date.setDate(monday.getDate() + index)
+      output += text(date.getDate(), left + 28 + index * 22.9, y, 12.75, {
+        bold: true, centered: true, color: date.getMonth() === first.getMonth() ? '#111' : '#b5b5b5',
+      })
+    }
+  }
+  return output
+}
+
+export function renderSheet(cells, market, username, now = new Date()) {
+  const parts = Object.fromEntries(dayFormat.formatToParts(now).map(({ type, value }) => [type, value]))
+  const month = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'].indexOf(parts.month)
+  let overlay = [-1, 0, 1].map((offset, index) =>
+    calendar([16.5, 208, 399][index], new Date(Number(parts.year), month + offset, 1))).join('')
+  const quotes = [market?.fx?.USD, market?.fx?.EUR, market?.fx?.GBP, market?.cotton]
+  overlay += quotes.map((quote, index) => text(Number.isFinite(quote?.value) ? quote.value.toFixed(2) : '—',
+    [40.25, 127.18, 212.61, 284.88][index], 822.9, 9.37, { bold: true })).join('')
+  overlay += text('Printed on: ' + parts.day + '-' + parts.month + '-' + parts.year + ' | ' + parts.hour + ':' + parts.minute, 397.8, 812.1, 9.37)
+  overlay += text('User: ' + username.slice(0, 30), 397.8, 823.8, 9.37)
+  const measure = document.createElement('canvas').getContext('2d')
+  if (measure) measure.font = '8.5px Arial'
+  for (const section of sections) {
+    for (let row = 0; row < section.rows; row++) {
+      for (const [column, field] of section.fields.entries()) {
+        let value = cells[cellKey(section, row, column)]
+        if (!value) continue
+        const y = section.y + row * section.step
+        if (field.checkbox) {
+          overlay += '<path d="M ' + (field.x + 1.5) + ' ' + (y + 4.5) + ' l 2 2 l 3.5 -4" fill="none" stroke="#111" stroke-width="1.1"/>'
+        } else {
+          if (measure && measure.measureText(value).width > field.width) {
+            while (value.length && measure.measureText(value + '…').width > field.width) value = value.slice(0, -1)
+            value += '…'
+          }
+          overlay += text(value, field.x, y + 7.5, 8.5)
+        }
+      }
+    }
+  }
+  return template.replace('</svg>', overlay + '</svg>')
+}
+
+export function printSheet(svg) {
+  const frame = document.createElement('iframe')
+  frame.title = 'Daily sheet print document'
+  frame.style.cssText = 'position:fixed;width:1px;height:1px;border:0;bottom:0;right:0'
+  document.body.append(frame)
+  const doc = frame.contentDocument
+  doc.open()
+  doc.write('<!doctype html><title>NZOS Daily Sheet</title><style>@page{size:A4;margin:0}body{margin:0}svg{display:block;width:210mm;height:297mm}</style>' + svg)
+  doc.close()
+  const target = frame.contentWindow
+  target.addEventListener('afterprint', () => frame.remove(), { once: true })
+  target.focus()
+  target.print()
+}
+
