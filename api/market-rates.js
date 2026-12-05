@@ -1,8 +1,43 @@
+export function parseCottonQuote(items) {
+  const text = items.map(item => item.str).join(' ')
+  const published = text.match(/\b(\d{1,2})\s*-\s*(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s*-\s*(\d{2})\b/i)
+  const average = text.match(/\bAverage\s+[−+-]?\d[\d,]*\s+[A-Za-z]{3}-\d{2}\s+(\d{2,3}\.\d{2})\s+[−+-]?\d[\d,]*\s+[A-Za-z]{3}-\d{2}\s+\d{2,3}\.\d{2}\s+Previous\s+day\b/i)
+  if (!published || !average) return null
+  const date = new Date(published[2] + ' ' + published[1] + ' 20' + published[3] + ' UTC')
+  const value = Number(average[1])
+  if (!Number.isFinite(date.getTime()) || value <= 20 || value >= 250) return null
+  return { value, date: date.toISOString().slice(0, 10), source: 'USDA AMS Daily Spot Cotton Quotations' }
+}
+
+async function readCottonReport(get) {
+  const response = await get('https://www.ams.usda.gov/mnreports/ams_3804.pdf')
+  const bytes = new Uint8Array(await response.arrayBuffer())
+  const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs')
+  // Load the worker explicitly so the serverless bundle includes it.
+  globalThis.pdfjsWorker = await import('pdfjs-dist/legacy/build/pdf.worker.mjs')
+  const document = await getDocument({ data: bytes, useSystemFonts: false }).promise
+  try {
+    const page = await document.getPage(1)
+    const { items } = await page.getTextContent()
+    const itemsByRow = items.filter(item => item.str?.trim()).sort((a,b) => b.transform[5] - a.transform[5])
+    const rows = []
+    for (const item of itemsByRow) {
+      const row = rows.at(-1)
+      if (row && row.y - item.transform[5] < 2) row.items.push(item)
+      else rows.push({ y: item.transform[5], items: [item] })
+    }
+    const readingOrder = rows.flatMap(row => row.items.sort((a,b) => a.transform[4] - b.transform[4]))
+    return parseCottonQuote(items) || parseCottonQuote(readingOrder)
+  } finally {
+    await document.destroy()
+  }
+}
+
 // Lightweight server-side market quote proxy. Public data only; no database reads.
 export default async function handler(req,res) {
-  res.setHeader('Cache-Control','public, s-maxage=21600, stale-while-revalidate=86400')
+  res.setHeader('Cache-Control','public, s-maxage=1800')
   const result={fx:{},cotton:null}
-  const get=async(url)=>{const c=new AbortController();const t=setTimeout(()=>c.abort(),5000);try{const r=await fetch(url,{signal:c.signal,headers:{'User-Agent':'NizamiaApp/1.0'}});if(!r.ok)throw Error('HTTP '+r.status);return r}finally{clearTimeout(t)}}
+  const get=async(url)=>{const c=new AbortController();const t=setTimeout(()=>c.abort(),6500);try{const r=await fetch(url,{signal:c.signal,headers:{'User-Agent':'NizamiaApp/1.0'}});if(!r.ok)throw Error('HTTP '+r.status);return r}finally{clearTimeout(t)}}
   await Promise.all([
     (async()=>{try{
       const data=await (await get('https://api.frankfurter.dev/v2/rates?base=USD&quotes=PKR,EUR,GBP')).json()
@@ -12,13 +47,9 @@ export default async function handler(req,res) {
       if(pkr>0&&eur>0&&gbp>0)result.fx={USD:{value:pkr,date:lookup.PKR.date},EUR:{value:pkr/eur,date:lookup.EUR.date},GBP:{value:pkr/gbp,date:lookup.GBP.date}}
     }catch(e){result.fxError='Reference rates temporarily unavailable'}})(),
     (async()=>{try{
-      // USDA AMS seven-market spot quotation, republished with source attribution.
-      const html=await (await get('https://www.cottongrower.com/markets/')).text()
-      const plain=html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,' ').replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi,' ').replace(/<[^>]+>/g,' ').replace(/&nbsp;|&#160;/g,' ').replace(/\s+/g,' ')
-      const match=plain.match(/7[\s-]*market average\s*([0-9]{2,3}\.[0-9]{1,2})/i)
-      const date=plain.match(/Base quality quotations reported\s+([A-Za-z]+\s+\d{1,2}(?:,?\s+\d{4})?)/i)
-      if(match&&date){const value=Number(match[1]);if(value>20&&value<250)result.cotton={value,date:date[1],source:'USDA AMS seven-market average (via Cotton Grower)'}}
+      result.cotton=await readCottonReport(get)
     }catch(e){/* Leave unavailable rather than show an unverified price. */}})()
   ])
+  if(!result.cotton)res.setHeader('Cache-Control','public, s-maxage=60')
   res.status(200).json(result)
 }

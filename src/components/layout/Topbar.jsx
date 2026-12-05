@@ -70,8 +70,8 @@ function useMarketQuotes(){
     const load=async()=>{
       try{
         const stored=JSON.parse(localStorage.getItem(MARKET_CACHE_KEY)||'null')
-        if(refreshToken===0 && stored?.checkedAt && Date.now()-stored.checkedAt<6*60*60*1000){if(active)setMarket(stored);return}
-        const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),8000)
+        if(refreshToken===0 && stored?.checkedAt && !stored?.cotton?.source?.includes('Cotton Grower') && Date.now()-stored.checkedAt<30*60*1000){if(active)setMarket(stored);return}
+        const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),12000)
         let response
         try{response=await fetch('/api/market-rates',{signal:controller.signal})}finally{clearTimeout(timeout)}
         if(!response.ok)throw Error('Quote service unavailable')
@@ -254,7 +254,7 @@ export default function Topbar({onOpenDeadlines}) {
             <span style={{ fontSize: 12, fontWeight: 400, color: '#1a1a2e', fontVariantNumeric: 'tabular-nums' }}>{Number.isFinite(Number(quote?.value))&&quote?.value!=null?Number(quote.value).toFixed(2):'—'}</span>
           </button>
         })}
-        <div title={market?.cotton?`USDA AMS seven-market upland cotton spot average · ${market.cotton.value} US cents/lb · Quotation: ${market.cotton.date} · via Cotton Grower`:'USDA seven-market cotton spot quotation currently unavailable'} style={{display:'flex',alignItems:'center',gap:3,color:'#1a1a2e'}}>
+        <div title={market?.cotton?`USDA AMS seven-market upland cotton spot average · ${market.cotton.value} US cents/lb · Quotation: ${market.cotton.date} · ${market.cotton.source || 'last saved quote'}`:'USDA seven-market cotton spot quotation currently unavailable'} style={{display:'flex',alignItems:'center',gap:3,color:'#1a1a2e'}}>
           <CottonBoll size={15}/>
           <span style={{fontSize:12,fontWeight:400,fontVariantNumeric:'tabular-nums'}}>{market?.cotton?Number(market.cotton.value).toFixed(2)+'¢':'—'}</span>
         </div>
