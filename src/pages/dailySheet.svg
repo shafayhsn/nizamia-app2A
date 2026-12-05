@@ -379,10 +379,10 @@
 	<line class="st11" x1="248.6" y1="284.5" x2="248.6" y2="428.8"/>
 </g>
 <g id="Trackers">
-	<rect x="11.3" y="551.4" class="st6" width="192.1" height="19"/>
+	<g id="AdminTrackerPaymentBand"><rect x="11.3" y="551.4" class="st6" width="192.1" height="19"/></g>
 	<rect x="470.8" y="551.4" class="st6" width="113.2" height="19"/>
 	<line class="st1" x1="203.3" y1="429.6" x2="203.3" y2="646.2"/>
-	<rect x="11.3" y="429.6" class="st6" width="191.7" height="27"/>
+	<g id="AdminTrackers"><rect x="11.3" y="429.6" class="st6" width="191.7" height="27"/>
 	<line class="st1" x1="11.3" y1="456.2" x2="203" y2="456.2"/>
 	<text transform="matrix(1 0 0 1 16.5078 441.3135)" class="st2 st7 st8">CONTAINER TRACKER</text>
 	<text transform="matrix(1 0 0 1 16.5078 450.0176)" class="st2 st7 st12">CONTAINER #</text>
@@ -425,6 +425,7 @@
 	<line class="st11" x1="137.4" y1="570.4" x2="137.4" y2="646.2"/>
 	<path class="st10" d="M145.2,633h4.5c1,0,1.9,0.8,1.9,1.9v4.5c0,1-0.8,1.9-1.9,1.9h-4.5c-1,0-1.9-0.8-1.9-1.9v-4.5
 		C143.4,633.8,144.2,633,145.2,633z"/>
+	</g>
 	<line class="st1" x1="470.8" y1="429.6" x2="470.8" y2="646.2"/>
 	<rect x="203.7" y="429.6" class="st6" width="266.7" height="27"/>
 	<line class="st1" x1="203.7" y1="456.2" x2="470.4" y2="456.2"/>

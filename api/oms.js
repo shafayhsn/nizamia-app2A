@@ -81,9 +81,9 @@ export default async function handler(req,res){
  if(!user)return err(res,401,'Please sign in again to access buyer details')
  db=createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false},global:{headers:{'x-nzos-actor':user.id,'x-nzos-source':user.channel}}})
  if(action==='hrAttendance')return hrAttendance(req,res,db,user)
- if(staffWorkflow(user.role))return staffWorkspace(req,res,db,user,action)
  if(action==='personalDailySheet')return personalDailySheet(req,res,db,user)
- if(action==='dailySheetAuto')return dailySheetAuto(req,res,db,hasGrant)
+ if(action==='dailySheetAuto')return dailySheetAuto(req,res,db,user,staffWorkflow(user.role) ? () => false : hasGrant)
+ if(staffWorkflow(user.role))return staffWorkspace(req,res,db,user,action)
  if(action==='samplingChanges'&&req.method==='POST'){
    if(!await hasGrant('sampling','view'))return err(res,403,'Sampling access required')
    const after=req.body.after

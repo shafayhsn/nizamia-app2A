@@ -1,3 +1,4 @@
+import { mayViewDailyTracker } from '../src/lib/dailySheetAccess.js'
 import { createHash } from 'node:crypto'
 import { splitShippingNotes } from '../src/lib/shippingNotes.js'
 
@@ -124,12 +125,12 @@ const load = {
   ])),
 }
 
-export async function dailySheetAuto(req,res,db,hasGrant) {
+export async function dailySheetAuto(req,res,db,user,hasGrant) {
   if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' })
   const ids = [...new Set(String(req.query.sections || '').split(','))]
   if (ids.some(id => !Object.hasOwn(modules,id))) return res.status(400).json({ error: 'Unknown tracker' })
   const results = await Promise.all(ids.map(async id => {
-    if (!await hasGrant(modules[id],'view')) return [id,{ error: 'Permission required for this tracker' }]
+    if (!mayViewDailyTracker(user.role,id) || !await hasGrant(modules[id],'view')) return [id,{ error: 'Permission required for this tracker' }]
     try { return [id,{ rows: await load[id](db) }] }
     catch { return [id,{ error: 'Could not refresh this tracker' }] }
   }))

@@ -13,8 +13,9 @@ test('every signed-in page has an explicit access rule', () => {
       assert.match(element, /<ProtectedRoute workspace><StaffLayout/)
       continue
     }
-    if (path === 'my-todos') {
-      assert.match(routes, /<Route path="\/" element=\{<ProtectedRoute><Layout \/><\/ProtectedRoute>\}>[\s\S]*?<Route path="my-todos" element=\{<MyTodos \/>\}/)
+    if (path === '/my-todos') {
+      assert.equal(element, '<ProtectedRoute universal><DailySheetLayout /></ProtectedRoute>')
+      assert.match(routes, /<Route index element=\{<MyTodos \/>\} \/>/)
       continue
     }
     const inheritedKeys = { 'settings/users': 'settings', 'settings/hr': 'settings', 'features/barcodes-labels': 'features' }

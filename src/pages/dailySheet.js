@@ -1,3 +1,4 @@
+import { isAdminTracker } from '../lib/dailySheetAccess'
 import { getISOWeek } from 'date-fns'
 import template from './dailySheet.svg?raw'
 
@@ -67,7 +68,7 @@ export function manualRows(section,values) {
   return Array.from({ length: Math.min(100,Math.max(lastUsed,section.rows + completed)) },(_,row) => row)
 }
 
-export function renderSheet(cells, market, username, now = new Date()) {
+export function renderSheet(cells, market, username, now = new Date(), showAdminTrackers = true) {
   const parts = Object.fromEntries(dayFormat.formatToParts(now).map(({ type, value }) => [type, value]))
   const month = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'].indexOf(parts.month)
   let overlay = [-1, 0, 1].map((offset, index) =>
@@ -80,6 +81,7 @@ export function renderSheet(cells, market, username, now = new Date()) {
   const measure = document.createElement('canvas').getContext('2d')
   if (measure) measure.font = '8.5px Arial'
   for (const section of sections) {
+    if (!showAdminTrackers && isAdminTracker(section.id)) continue
     for (let row = 0; row < section.rows; row++) {
       for (const [column, field] of section.fields.entries()) {
         let value = cells[cellKey(section, row, column)]
@@ -99,13 +101,15 @@ export function renderSheet(cells, market, username, now = new Date()) {
       }
     }
   }
-  return template.replace('</svg>', overlay + '</svg>')
+  const background = showAdminTrackers ? template : template.replace(/<g id="(?:AdminTrackers|AdminTrackerPaymentBand)">[\s\S]*?<\/g>/g,'')
+  return background.replace('</svg>', overlay + '</svg>')
 }
 
-export function filledSheet(cells, live, rates, username) {
+export function filledSheet(cells, live, rates, username, showAdminTrackers = true) {
   const front = { ...cells }
   let continuation = ''
   for (const section of sections) {
+    if (!showAdminTrackers && isAdminTracker(section.id)) continue
     const automatic = Boolean(live[section.id])
     const records = automatic ? live[section.id].filter(record => cells[liveCompletionKey(record)] !== '1') :
       manualRows(section,cells).filter(row => cells[completionKey(section,row)] !== '1')
@@ -125,7 +129,7 @@ export function filledSheet(cells, live, rates, username) {
     continuation += '<h2>' + escapeText(section.title) + ' (continued)</h2><table><thead><tr>' +
       headings + '</tr></thead><tbody>' + body + '</tbody></table>'
   }
-  let sheet = renderSheet(front,rates,username)
+  let sheet = renderSheet(front,rates,username,undefined,showAdminTrackers)
   if (live.sampling) sheet = sheet.replace('>SAM#</text>', '>SAMPLES</text>')
     .replace('398.9922 450.0176)" class="st2 st7 st12">STATUS</text>', '398.9922 450.0176)" class="st2 st7 st12">SAMPLE TYPE</text>')
   return sheet + (continuation ? '<section class="continuation">' + continuation + '</section>' : '')

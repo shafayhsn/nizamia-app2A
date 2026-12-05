@@ -1,3 +1,4 @@
+import { mayViewDailyTracker } from '../lib/dailySheetAccess'
 import React, { useEffect, useMemo, useState } from 'react'
 import { useAuth } from '../lib/authContext'
 import { trackedFetch } from '../lib/syncTracker'
@@ -29,9 +30,10 @@ function DailySheet({ user }) {
   const [reload, setReload] = useState(0)
   const [live, setLive] = useState({})
   const [completionHistory, setCompletionHistory] = useState({})
+  const showAdminTrackers = user.role === 'admin'
   const values = { ...saved, ...edits }
   const enabled = saved ? sections.filter((section,index) =>
-    Object.hasOwn(autoModules,section.id) && can(user,autoModules[section.id]) &&
+    mayViewDailyTracker(user.role,section.id) && Object.hasOwn(autoModules,section.id) && can(user,autoModules[section.id]) &&
     (values[settingsKey(index)] === '1' || (values[settingsKey(index)] == null && !manualKeys(section).some(key => values[key]))))
     .map(section => section.id).join(',') : ''
   const activeIds = enabled ? enabled.split(',') : []
@@ -127,7 +129,7 @@ function DailySheet({ user }) {
         return
       }
       const liveRows = Object.fromEntries(Object.entries(currentLive).map(([id,result]) => [id,result.rows]))
-      printSheet(blank ? renderSheet({},rates,name) : filledSheet(values,liveRows,rates,name))
+      printSheet(blank ? renderSheet({},rates,name,undefined,showAdminTrackers) : filledSheet(values,liveRows,rates,name,showAdminTrackers))
     } catch {
       setError('Could not prepare the print sheet. Try printing again.')
     } finally {
@@ -188,6 +190,7 @@ function DailySheet({ user }) {
     {!saved && !error && <p role="status">Loading your daily sheet…</p>}
     {saved && <div className="my-todos-grid">
       {sections.map((section,sectionIndex) => {
+        if (!mayViewDailyTracker(user.role,section.id)) return null
         const auto = activeIds.includes(section.id)
         const available = Object.hasOwn(autoModules,section.id) && can(user,autoModules[section.id])
         const allRecords = live[section.id]?.rows || []

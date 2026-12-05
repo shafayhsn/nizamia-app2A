@@ -1,3 +1,5 @@
+import { isAdminDailySheetCell } from '../src/lib/dailySheetAccess.js'
+
 const table = 'personal_daily_sheet_cells'
 
 export async function personalDailySheet(req, res, db, user) {
@@ -8,7 +10,7 @@ export async function personalDailySheet(req, res, db, user) {
         .order('cell_key').range(offset,offset + 499)
       if (error) return res.status(503).json({ error: 'Could not load your daily sheet' })
       cells.push(...data)
-      if (data.length < 500) return res.json({ data: cells })
+      if (data.length < 500) return res.json({ data: user.role === 'admin' ? cells : cells.filter(row => !isAdminDailySheetCell(row.cell_key)) })
     }
   }
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
@@ -23,6 +25,9 @@ export async function personalDailySheet(req, res, db, user) {
     return res.status(400).json({ error: 'Invalid daily sheet cells' })
   }
 
+  if (user.role !== 'admin' && cells.some(cell => isAdminDailySheetCell(cell.cell_key))) {
+    return res.status(403).json({ error: 'Administrator access required for these trackers' })
+  }
   const rows = cells.map(({ cell_key, cell_value }) => ({ user_id: user.id, cell_key, cell_value }))
   const { error } = await db.from(table).upsert(rows, { onConflict: 'user_id,cell_key' })
   return error ? res.status(503).json({ error: 'Could not save your daily sheet' }) : res.json({ ok: true })
