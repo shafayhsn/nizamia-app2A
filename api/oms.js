@@ -77,7 +77,15 @@ export default async function handler(req,res){
    res.setHeader('Set-Cookie',cookieName+'=; HttpOnly; Secure; SameSite=Strict; Path=/api; Max-Age=0')
    return res.json({ok:true})
  }
- const user=await session(req)
+ let user=await session(req)
+ if(!user && action==='personalDailySheet'){
+   const token=String(req.headers.authorization||'').match(/^Bearer (\S+)$/i)?.[1]
+   const claim=desktopSyncToken.verifyDesktopSyncToken(key,token)
+   if(claim){
+     const {data,error}=await db.from('users').select('id,role,is_active,is_restricted,deleted_at').eq('id',claim.userId).maybeSingle()
+     if(!error&&data&&data.is_active!==false&&!data.is_restricted&&!data.deleted_at)user={...data,channel:'Mac'}
+   }
+ }
  if(!user)return err(res,401,'Please sign in again to access buyer details')
  db=createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false},global:{headers:{'x-nzos-actor':user.id,'x-nzos-source':user.channel}}})
  if(action==='hrAttendance')return hrAttendance(req,res,db,user)
