@@ -49,10 +49,27 @@ export function shipmentInformationSheet(header, lines, username, formatDate) {
     .shipment-info { display:grid; grid-template-columns:1.15fr 1.65fr 1.05fr 1fr 1fr .9fr; gap:3mm 2mm; margin:2mm 0 5mm; font-size:8.5pt; overflow-wrap:anywhere; }
     .shipment-info > div:nth-child(11) { grid-column:span 2; }
     .shipment-sheet table { width:100%; border-collapse:collapse; table-layout:fixed; font-size:8.5pt; }
-    .shipment-sheet th,.shipment-sheet td { border:1px solid #111; padding:1mm 2mm; height:6mm; overflow-wrap:anywhere; text-align:left; }
-    .shipment-sheet th,.shipment-sheet tfoot td { background:#e5e5e5; font-weight:bold; }
-    .shipment-sheet tr > :first-child,.shipment-sheet tr > :nth-last-child(-n+3) { text-align:center; }
-    .shipment-sheet tfoot th:first-child { text-align:left; }
+    .shipment-sheet table tr > :is(th, td) {
+      border: 1pt solid #000;
+      padding: 1mm 2mm;
+      height: 6mm;
+      color: #000;
+      font-size: 8.5pt;
+      overflow-wrap: anywhere;
+      text-align: left;
+      vertical-align: middle;
+    }
+    .shipment-sheet th, .shipment-sheet tfoot td {
+      background: #e5e5e5;
+      font-weight: 700;
+    }
+    .shipment-sheet th {
+      letter-spacing: normal;
+      text-transform: none;
+      white-space: normal;
+    }
+    .shipment-sheet table tr > :is(:first-child, :nth-last-child(-n+3)) { text-align:center; }
+    .shipment-sheet table tfoot tr > th:first-child { text-align:left; }
     .shipment-signatures { display:grid; grid-template-columns:repeat(3,1fr); margin-top:auto; border:1px solid; }
     .shipment-signatures b { display:flex; height:25mm; justify-content:center; align-items:end; padding:2mm; font-size:8pt; }
     .shipment-signatures b+b { border-left:1px solid; }
