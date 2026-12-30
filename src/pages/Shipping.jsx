@@ -11,6 +11,7 @@ import { formatDate as appFormatDate } from '../lib/utils'
 import React, { useEffect, useMemo, useState, useRef } from 'react'
 import { supabase } from '../lib/supabase'
 import { Plus, X, Search, Settings, Printer, Edit3, Trash2, Download, RefreshCw, RefreshCcw, ExternalLink, ListChecks } from 'lucide-react'
+import { shipmentInformationSheet } from './shipmentInformationSheet'
 import { printHTML } from '../components/PrintReports'
 import { useAuth } from '../lib/authContext'
 import { statusBadgeStyle, statusDisplay, configuredStatusOptions } from '../lib/statusColors'
@@ -256,7 +257,13 @@ async function saveShipmentHeader(payload, isEdit, id) {
   return await trySave(withoutStatus)
 }
 
+function shipmentPrintRow(q, details) {
+  return {...details, style:q.style_number, buyer:q.buyer_name, brand:q.brand_name,
+    store:q.store_name, po:q.po_number, ref:q.order?.factory_ref}
+}
+
 function ShipmentModal({ selectedQueues, shipments, onClose, onDone, draft }) {
+  const { userRole } = useAuth()
   const popup = useManagedPopup(draft?.shipment ? 'Edit Shipment' : 'New Shipment', onClose)
   const [saving, setSaving] = useState(false)
   const isEdit = !!draft?.shipment
@@ -266,6 +273,7 @@ function ShipmentModal({ selectedQueues, shipments, onClose, onDone, draft }) {
       shipment_no: draft?.shipment?.shipment_no || '',
       shipment_date: String(draft?.shipment?.shipment_date || new Date().toISOString().slice(0,10)).slice(0,10),
       container_no: firstNonEmpty(draft?.shipment?.container_no, draft?.shipment?.container_number, meta.container_no),
+      seal_no: meta.seal_no || '',
       cro_lp_no: firstNonEmpty(draft?.shipment?.cro_lp_no, draft?.shipment?.booking_ref, draft?.shipment?.booking_no, meta.cro_lp_no),
       gate_pass_no: firstNonEmpty(draft?.shipment?.gate_pass_no, meta.gate_pass_no),
       delivery_challan_no: firstNonEmpty(draft?.shipment?.delivery_challan_no, meta.delivery_challan_no),
@@ -291,7 +299,7 @@ function ShipmentModal({ selectedQueues, shipments, onClose, onDone, draft }) {
         cartons: firstNonEmpty(l.cartons, lm.cartons),
         cbm: firstNonEmpty(l.cbm, lm.cbm),
         value,
-        valueManual: firstNonEmpty(l.value, lm.value) !== '',
+        valueManual: lm.value_manual ?? (firstNonEmpty(l.value, lm.value) !== ''),
         close_queue: !!(l.close_queue ?? lm.close_queue),
         close_reason: firstNonEmpty(l.close_reason, lm.close_reason)
       }]
@@ -299,19 +307,19 @@ function ShipmentModal({ selectedQueues, shipments, onClose, onDone, draft }) {
   })
 
   const totals = useMemo(() => Object.values(lines).reduce((a, l) => ({ qty:a.qty+num(l.qty), cartons:a.cartons+num(l.cartons), cbm:a.cbm+num(l.cbm), value:a.value+num(l.value) }), { qty:0, cartons:0, cbm:0, value:0 }), [lines])
-  const invalidClose = !draft?.preserveLines && selectedQueues.some(q => {
+  const invalidClose = selectedQueues.some(q => {
     const l = lines[q.id] || {}
     const shippedQty = num(l.qty)
     const expectedQty = num(q.balance_qty || q.qty)
     const isOverShort = Math.abs(shippedQty - expectedQty) > 0.0001
-    return l.close_queue && isOverShort && !String(l.close_reason || '').trim()
+    return (!isEdit || q.allowClose) && l.close_queue && isOverShort && !String(l.close_reason || '').trim()
   })
   function setLine(id, patch) { setLines(prev => ({ ...prev, [id]: { ...(prev[id] || {}), ...patch } })) }
   function setShipQty(q, rawQty) {
     const current = lines[q.id] || {}
     const patch = { qty: rawQty }
     if (!current.valueManual) {
-      const baseQty = num(q.balance_qty || q.qty)
+      const baseQty = num(q.qty)
       const baseValue = num(q.value)
       patch.value = baseQty && baseValue ? ((num(rawQty) / baseQty) * baseValue).toFixed(2) : current.value
     }
@@ -319,15 +327,20 @@ function ShipmentModal({ selectedQueues, shipments, onClose, onDone, draft }) {
   }
 
   function printSummary() {
-    const rows = selectedQueues.map(q => `<tr><td>${q.q_number || '—'}</td><td>${q.style_number || '—'}</td><td>${q.buyer_name || '—'}</td><td style="text-align:right">${num(lines[q.id]?.qty).toLocaleString()}</td><td style="text-align:right">${num(lines[q.id]?.cartons).toLocaleString()}</td><td style="text-align:right">${money(lines[q.id]?.cbm)}</td><td style="text-align:right">${money(lines[q.id]?.value)}</td></tr>`).join('')
-    printHTML(`<div style="font-family:Arial;padding:24px"><h2>Shipment Summary ${header.shipment_no || ''}</h2><p>Date: ${header.shipment_date || '—'} · Container: ${header.container_no || '—'} · Booking Ref/CRO/LP: ${header.cro_lp_no || '—'} · Gate Pass: ${header.gate_pass_no || '—'} · DC: ${header.delivery_challan_no || '—'}</p><table style="width:100%;border-collapse:collapse"><thead><tr>${['Q #','Style','Buyer','Qty','Cartons','CBM','Value'].map(h=>`<th style="border:1px solid #ddd;padding:8px;background:#f5f5f5;text-align:${['Qty','Cartons','CBM','Value'].includes(h)?'right':'left'}">${h}</th>`).join('')}</tr></thead><tbody>${rows}</tbody><tfoot><tr><td colspan="3" style="border:1px solid #ddd;padding:8px;font-weight:bold">Total</td><td style="border:1px solid #ddd;padding:8px;text-align:right;font-weight:bold">${totals.qty.toLocaleString()}</td><td style="border:1px solid #ddd;padding:8px;text-align:right;font-weight:bold">${totals.cartons.toLocaleString()}</td><td style="border:1px solid #ddd;padding:8px;text-align:right;font-weight:bold">${money(totals.cbm)}</td><td style="border:1px solid #ddd;padding:8px;text-align:right;font-weight:bold">${money(totals.value)}</td></tr></tfoot></table><p>${header.notes || ''}</p></div>`)
+    printHTML(shipmentInformationSheet(header, selectedQueues.map(q => shipmentPrintRow(q, lines[q.id])),
+      userRole?.username, fmtDate), null, 'Shipment Information Sheet')
   }
 
   async function save(status) {
     if (!header.shipment_date) { alert('Shipment Date is required.'); return }
     if (invalidClose) { alert('Reason is required only when Close Q is ticked and ship quantity is over/short.'); return }
+    const edited = isEdit ? selectedQueues.filter(q => num(lines[q.id]?.qty) !== q.savedQty) : []
+    if (edited.some(q => !Number.isSafeInteger(Number(lines[q.id]?.qty)) || !String(lines[q.id]?.qty).trim() || num(lines[q.id]?.qty) <= 0)) {
+      alert('Enter a positive whole ship quantity.'); return
+    }
+    if (edited.some(q => lines[q.id]?.valueManual) && !window.confirm('Review the manual value overrides for the changed quantities. Keep the values currently entered?')) return
     setSaving(true)
-    const meta = { ...shipmentMeta(draft?.shipment), container_no: header.container_no || '', cro_lp_no: header.cro_lp_no || '', gate_pass_no: header.gate_pass_no || '', delivery_challan_no: header.delivery_challan_no || '', gd_no: header.gd_no || '', hbl_hawb_no: header.hbl_hawb_no || '', fi_no: header.fi_no || '', lc_no: header.lc_no || '', tracking_url: header.tracking_url || '', currency: selectedQueues[0]?.currency || 'USD', lines: Object.fromEntries(selectedQueues.map(q => [q.id, { qty:num(lines[q.id]?.qty), cartons:num(lines[q.id]?.cartons), cbm:num(lines[q.id]?.cbm), value:num(lines[q.id]?.value), close_queue:!!lines[q.id]?.close_queue, close_reason:lines[q.id]?.close_reason || '' }])) }
+    const meta = { ...shipmentMeta(draft?.shipment), container_no: header.container_no || '', seal_no: header.seal_no.trim(), cro_lp_no: header.cro_lp_no || '', gate_pass_no: header.gate_pass_no || '', delivery_challan_no: header.delivery_challan_no || '', gd_no: header.gd_no || '', hbl_hawb_no: header.hbl_hawb_no || '', fi_no: header.fi_no || '', lc_no: header.lc_no || '', tracking_url: header.tracking_url || '', currency: selectedQueues[0]?.currency || 'USD', lines: Object.fromEntries(selectedQueues.map(q => [q.id, { qty:num(lines[q.id]?.qty), cartons:num(lines[q.id]?.cartons), cbm:num(lines[q.id]?.cbm), value:num(lines[q.id]?.value), value_manual:!!lines[q.id]?.valueManual, close_queue:!!lines[q.id]?.close_queue, close_reason:lines[q.id]?.close_reason || '' }])) }
     if (!isEdit) meta.display_status = status
     const storedStatus = isEdit ? undefined : 'Open'
     const packedNotes = packShippingNotes(header.notes, meta)
@@ -348,8 +361,17 @@ function ShipmentModal({ selectedQueues, shipments, onClose, onDone, draft }) {
       notes: packedNotes || null,
       status: storedStatus
     }
+    const quantityEdits = selectedQueues.filter(q => edited.includes(q) || (q.allowClose && lines[q.id]?.close_queue)).map(q => ({
+      id:q.id, before_qty:q.savedQty, qty:num(lines[q.id].qty), close_queue:!!(q.allowClose && lines[q.id].close_queue),
+    }))
     if(usesOfflineOperations()){
       try{
+        if (isEdit) {
+          await saveOfflineOperation({kind:'shipment',action:'save',mode:'edit',id:draft.shipment.id,
+            beforeNotes:draft.shipment.notes ?? null,header:headerPayload,lines:quantityEdits})
+          await onDone()
+          return
+        }
         const saved=offlineShipmentHeader({...headerPayload,shipment_no:header.shipment_no,status},header.notes,{...shipmentMeta(draft?.shipment),...meta})
         const entries=selectedQueues.map(q=>({order_id:q.order_id,queue_id:q.id,shipped_qty:num(lines[q.id]?.qty),
           close_queue:!!lines[q.id]?.close_queue,close_reason:lines[q.id]?.close_reason||null}))
@@ -359,14 +381,24 @@ function ShipmentModal({ selectedQueues, shipments, onClose, onDone, draft }) {
       }catch(error){alert(error.message)}finally{setSaving(false)}
       return
     }
-    const { data: sh, error } = await saveShipmentHeader(headerPayload, isEdit, draft?.shipment?.id)
-    if (error || !sh) { alert(error?.message || 'Could not save shipment.'); setSaving(false); return }
-
-    if (draft?.preserveLines) { setSaving(false); onDone(); return }
     if (isEdit) {
-      const { error: deleteError } = await supabase.from('shipment_lines').delete().eq('shipment_id', sh.id)
-      if (deleteError) { alert(deleteError.message); setSaving(false); return }
+      try {
+        const { error } = await supabase.rpc('update_web_shipment', {
+          p_id:draft.shipment.id, p_before_notes:draft.shipment.notes ?? null,
+          p_header:headerPayload,
+          p_lines:quantityEdits,
+        })
+        if (error) throw error
+        onDone()
+      } catch (error) {
+        alert(error.message || 'Could not update shipment.')
+      } finally {
+        setSaving(false)
+      }
+      return
     }
+    const { data: sh, error } = await saveShipmentHeader(headerPayload, false)
+    if (error || !sh) { alert(error?.message || 'Could not save shipment.'); setSaving(false); return }
     const shipmentLines = selectedQueues.map(q => ({
       shipment_id: sh.id,
       queue_id: q.id,
@@ -394,7 +426,7 @@ function ShipmentModal({ selectedQueues, shipments, onClose, onDone, draft }) {
           <div style={{ padding:14, borderRight:'1px solid #eef2f7', background:'#fafafa', overflow:'hidden' }}>
             <div style={{ fontSize:10, fontWeight:700, color:'#9ca3af', letterSpacing:'.5px', textTransform:'uppercase', marginBottom:8 }}>Shipment Info</div>
             <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:10 }}>
-              {[['Shipment No','shipment_no','text'],['Shipment Date','shipment_date','date'],['Container No','container_no','text'],['Booking Ref / CRO No / LP Ref','cro_lp_no','text'],['ETD','etd','date'],['ETA','eta','date'],['Gate Pass #','gate_pass_no','text'],['Delivery Challan #','delivery_challan_no','text'],['GD #','gd_no','text'],['HBL # / HAWB #','hbl_hawb_no','text'],['F.I #','fi_no','text'],['LC #','lc_no','text']].map(([label,key,type]) => <div key={key}><label style={labelStyle}>{label}</label><input style={inputStyle} type={type} value={header[key] || ''} readOnly={key==='shipment_no'} placeholder={key==='shipment_no'?'Assigned on save':undefined} onChange={e=>setHeader(h=>({...h,[key]:e.target.value}))}/></div>)}
+              {[['Shipment No','shipment_no','text'],['Shipment Date','shipment_date','date'],['Container No','container_no','text'],['Seal #','seal_no','text'],['Booking Ref / CRO No / LP Ref','cro_lp_no','text'],['ETD','etd','date'],['ETA','eta','date'],['Gate Pass #','gate_pass_no','text'],['Delivery Challan #','delivery_challan_no','text'],['GD #','gd_no','text'],['HBL # / HAWB #','hbl_hawb_no','text'],['F.I #','fi_no','text'],['LC #','lc_no','text']].map(([label,key,type]) => <div key={key}><label style={labelStyle}>{label}</label><input style={inputStyle} type={type} value={header[key] || ''} readOnly={key==='shipment_no'} placeholder={key==='shipment_no'?'Assigned on save':undefined} onChange={e=>setHeader(h=>({...h,[key]:e.target.value}))}/></div>)}
               <div style={{ gridColumn:'1 / -1' }}><label style={labelStyle}>Tracking URL</label><input style={inputStyle} type="url" placeholder="https://..." value={header.tracking_url || ''} onChange={e=>setHeader(h=>({...h,tracking_url:e.target.value}))}/></div>
               <div style={{ gridColumn:'1 / -1' }}><label style={labelStyle}>Notes</label><textarea style={{ ...inputStyle, height:62, padding:8, resize:'none' }} value={header.notes} onChange={e=>setHeader(h=>({...h,notes:e.target.value}))}/></div>
             </div>
@@ -402,7 +434,7 @@ function ShipmentModal({ selectedQueues, shipments, onClose, onDone, draft }) {
           <div style={{ padding:10, overflow:'auto', minWidth:0 }}>
             <table style={{ width:'100%', borderCollapse:'collapse', tableLayout:'fixed' }}>
               <thead><tr style={{ background:'#fafafa', position:'sticky', top:0, zIndex:2 }}>{[isEdit ? 'PO #' : 'Q #','Style','Buyer','Balance','Ship Qty','Cartons','CBM','Value','Close Q','Reason'].map(h=><th key={h} style={{ ...thStyle, padding:'8px 6px', textAlign:['Balance','Ship Qty','Cartons','CBM','Value'].includes(h)?'right':'left' }}>{h}</th>)}</tr></thead>
-              <tbody>{selectedQueues.map(q => <tr key={q.id}><td style={{...tdStyle,padding:'8px 6px'}}><b>{(isEdit ? q.po_number : q.q_number) || '—'}</b><div style={{ fontSize:9.5, color:'#9ca3af', overflow:'hidden', textOverflow:'ellipsis' }}>{isEdit ? q.order?.factory_ref : displayQueueLabel(q.label)}</div></td><td style={{...tdStyle,padding:'8px 6px'}}>{q.style_number || '—'}</td><td style={{...tdStyle,padding:'8px 6px'}}>{q.buyer_name || '—'}</td><td style={{ ...tdStyle, padding:'8px 6px', textAlign:'right' }}>{num(q.balance_qty || q.qty).toLocaleString()}</td><td style={{...tdStyle,padding:'8px 6px'}}><input style={{ ...inputStyle, textAlign:'right', width:'100%' }} type="number" disabled={draft?.preserveLines} value={lines[q.id]?.qty || ''} onChange={e=>setShipQty(q,e.target.value)}/></td><td style={{...tdStyle,padding:'8px 6px'}}><input style={{ ...inputStyle, textAlign:'right', width:'100%' }} type="number" value={lines[q.id]?.cartons || ''} onChange={e=>setLine(q.id,{cartons:e.target.value})}/></td><td style={{...tdStyle,padding:'8px 6px'}}><input style={{ ...inputStyle, textAlign:'right', width:'100%' }} type="number" step="0.01" value={lines[q.id]?.cbm || ''} onChange={e=>setLine(q.id,{cbm:e.target.value})}/></td><td style={{...tdStyle,padding:'8px 6px'}}><input style={{ ...inputStyle, textAlign:'right', width:'100%' }} type="number" step="0.01" value={lines[q.id]?.value || ''} onChange={e=>setLine(q.id,{value:e.target.value,valueManual:true})}/><OverrideReset show={!!lines[q.id]?.valueManual} onReset={()=>setLine(q.id,{value:num(q.qty) && num(q.value) ? (num(lines[q.id]?.qty)*num(q.value)/num(q.qty)).toFixed(2) : '',valueManual:false})}/></td><td style={{ ...tdStyle, padding:'8px 6px', textAlign:'center' }}><input type="checkbox" disabled={draft?.preserveLines} checked={!!lines[q.id]?.close_queue} onChange={e=>setLine(q.id,{close_queue:e.target.checked})}/></td><td style={{...tdStyle,padding:'8px 6px'}}><input style={{ ...inputStyle, width:'100%', borderColor:lines[q.id]?.close_queue && Math.abs(num(lines[q.id]?.qty) - num(q.balance_qty || q.qty)) > 0.0001 && !lines[q.id]?.close_reason ? '#f59e0b' : '#e5e7eb' }} placeholder={lines[q.id]?.close_queue && Math.abs(num(lines[q.id]?.qty) - num(q.balance_qty || q.qty)) > 0.0001 ? 'Required for over/short' : 'Optional'} value={lines[q.id]?.close_reason || ''} onChange={e=>setLine(q.id,{close_reason:e.target.value})}/></td></tr>)}</tbody>
+              <tbody>{selectedQueues.map(q => <tr key={q.id}><td style={{...tdStyle,padding:'8px 6px'}}><b>{(isEdit ? q.po_number : q.q_number) || '—'}</b><div style={{ fontSize:9.5, color:'#9ca3af', overflow:'hidden', textOverflow:'ellipsis' }}>{isEdit ? q.order?.factory_ref : displayQueueLabel(q.label)}</div></td><td style={{...tdStyle,padding:'8px 6px'}}>{q.style_number || '—'}</td><td style={{...tdStyle,padding:'8px 6px'}}>{q.buyer_name || '—'}</td><td style={{ ...tdStyle, padding:'8px 6px', textAlign:'right' }}>{num(q.balance_qty || q.qty).toLocaleString()}</td><td style={{...tdStyle,padding:'8px 6px'}}><input style={{ ...inputStyle, textAlign:'right', width:'100%' }} type="number" min={1} step={1} value={lines[q.id]?.qty ?? ''} onChange={e=>setShipQty(q,e.target.value)}/></td><td style={{...tdStyle,padding:'8px 6px'}}><input style={{ ...inputStyle, textAlign:'right', width:'100%' }} type="number" value={lines[q.id]?.cartons || ''} onChange={e=>setLine(q.id,{cartons:e.target.value})}/></td><td style={{...tdStyle,padding:'8px 6px'}}><input style={{ ...inputStyle, textAlign:'right', width:'100%' }} type="number" step="0.01" value={lines[q.id]?.cbm || ''} onChange={e=>setLine(q.id,{cbm:e.target.value})}/></td><td style={{...tdStyle,padding:'8px 6px'}}><input style={{ ...inputStyle, textAlign:'right', width:'100%' }} type="number" step="0.01" value={lines[q.id]?.value || ''} onChange={e=>setLine(q.id,{value:e.target.value,valueManual:true})}/><OverrideReset show={!!lines[q.id]?.valueManual} onReset={()=>setLine(q.id,{value:num(q.qty) && num(q.value) ? (num(lines[q.id]?.qty)*num(q.value)/num(q.qty)).toFixed(2) : '',valueManual:false})}/></td><td style={{ ...tdStyle, padding:'8px 6px', textAlign:'center' }}><input type="checkbox" disabled={isEdit && !q.allowClose} checked={!!lines[q.id]?.close_queue} onChange={e=>setLine(q.id,{close_queue:e.target.checked})}/></td><td style={{...tdStyle,padding:'8px 6px'}}><input style={{ ...inputStyle, width:'100%', borderColor:lines[q.id]?.close_queue && Math.abs(num(lines[q.id]?.qty) - num(q.balance_qty || q.qty)) > 0.0001 && !lines[q.id]?.close_reason ? '#f59e0b' : '#e5e7eb' }} placeholder={lines[q.id]?.close_queue && Math.abs(num(lines[q.id]?.qty) - num(q.balance_qty || q.qty)) > 0.0001 ? 'Required for over/short' : 'Optional'} value={lines[q.id]?.close_reason || ''} onChange={e=>setLine(q.id,{close_reason:e.target.value})}/></td></tr>)}</tbody>
             </table>
           </div>
         </div>
@@ -491,7 +523,7 @@ function CreateShipmentTab({ loading, rows, selectedIds, setSelectedIds, onNewSh
 
 const HISTORICAL_FIELDS = [
   ['buyer','Buyer','text'], ['invoice_no','Invoice #','text'],
-  ['container_no','Container #','text'], ['shipment_date','Ex-Factory / Ship Date','date'],
+  ['container_no','Container #','text'], ['seal_no','Seal #','text'], ['shipment_date','Ex-Factory / Ship Date','date'],
   ['etd','ETD Karachi','date'], ['eta','Original ETA','date'],
   ['revised_eta','Revised ETA','date'], ['port','Port of Discharge','text'],
   ['qty','Shipped Quantity','number'], ['value','Invoice Value','number'],
@@ -504,11 +536,11 @@ function HistoricalShipmentModal({ shipments, draft, onClose, onDone }) {
   const popup = useManagedPopup(draft ? 'Edit Past Shipment' : 'Record Past Shipment', onClose)
   const original = draft ? shipmentMeta(draft).historical || {} : {}
   const [form,setForm] = useState({
-    buyer:'',invoice_no:draft?.shipment_no||'',container_no:'',shipment_date:'',etd:'',eta:'',
+    buyer:'',invoice_no:draft?.shipment_no||'',container_no:'',seal_no:'',shipment_date:'',etd:'',eta:'',
     revised_eta:'',port:'',qty:'',value:'',currency:'USD',
     buyer_due_date:'',credit_date:'',fx_rate:'',received_pkr:'',tracking_url:'',
     ...original,
-    ...(draft ? {container_no:draft.container_no||original.container_no,shipment_date:draft.shipment_date||original.shipment_date,etd:draft.etd||original.etd,eta:draft.eta||original.eta,tracking_url:draft.tracking_url||original.tracking_url} : {})
+    ...(draft ? {seal_no:shipmentMeta(draft).seal_no || original.seal_no || '',container_no:draft.container_no||original.container_no,shipment_date:draft.shipment_date||original.shipment_date,etd:draft.etd||original.etd,eta:draft.eta||original.eta,tracking_url:draft.tracking_url||original.tracking_url} : {})
   })
   const [saving,setSaving] = useState(false)
   const [error,setError] = useState('')
@@ -526,7 +558,7 @@ function HistoricalShipmentModal({ shipments, draft, onClose, onDone }) {
     if (form.received_pkr && !(Number(form.fx_rate)>0)) {setError('Enter the actual FX rate for a received payment.');return}
     setSaving(true);setError('')
     const shipmentNo = form.invoice_no.trim()
-    const meta = {...(draft?shipmentMeta(draft):{}),historical:{...form},currency:form.currency}
+    const meta = {...(draft?shipmentMeta(draft):{}),historical:{...form},seal_no:form.seal_no.trim(),currency:form.currency}
     const payload={shipment_no:shipmentNo,shipment_date:form.shipment_date,
       container_no:form.container_no||null,etd:form.etd||null,eta:form.eta||null,
       tracking_url:form.tracking_url||null,notes:packShippingNotes(draft?shipmentCleanNotes(draft):'',meta),
@@ -594,6 +626,7 @@ function matchesBuyers(shipment, selected) {
 }
 
 function ShipmentsTab({ shipments, shipmentLines, rows, orderRows, onRefresh, onEdit, onPastShipment, onNewDirect }) {
+  const { userRole } = useAuth()
   const [search, setSearch] = useShippingFilterMemory('shipments.search','')
   const [groupBy, setGroupBy] = useShippingFilterMemory('shipments.group','none')
   const [sort, setSort] = useShippingFilterMemory('shipments.sort',{ col:'shipment_date', dir:'desc' })
@@ -661,7 +694,18 @@ function ShipmentsTab({ shipments, shipmentLines, rows, orderRows, onRefresh, on
   function toggleShipment(id) { setSelectedShipmentIds(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n }) }
   function toggleAllShipments() { setSelectedShipmentIds(prev => filtered.length && filtered.every(s=>prev.has(s.id)) ? new Set() : new Set([...prev, ...filtered.map(s=>s.id)])) }
   function assertOne(action) { if (selectedShipments.length !== 1) { alert(`Select exactly one shipment to ${action}.`); return null } return selectedShipments[0] }
-  function printShipment(s) { const lines = shipmentLines.filter(l=>l.shipment_id===s.id); const meta=shipmentMeta(s); const body = lines.map(l=>{ const q=sourceFor(l)||{}; const lm=savedLineMeta(meta,l); return `<tr><td>${q.q_number||'Nil'}</td><td>${q.style_number||'—'}</td><td>${q.buyer_name||'—'}</td><td style="text-align:right">${num(firstNonEmpty(l.shipped_qty,l.ship_qty,lm.qty)).toLocaleString()}</td><td style="text-align:right">${num(firstNonEmpty(l.cartons,lm.cartons)).toLocaleString()}</td><td style="text-align:right">${money(firstNonEmpty(l.cbm,lm.cbm))}</td><td style="text-align:right">${moneyCurrency(shipmentLineValue(l,lm,q), q.currency || s.currency)}</td></tr>` }).join(''); printHTML(`<div style="font-family:Arial;padding:24px"><h2>Shipment ${s.shipment_no||''}</h2><p>Date: ${fmtDate(s.shipment_date)} · Container: ${s.container_no || '—'} · Booking: ${s.booking_ref || '—'} · ETD: ${fmtDate(s.etd)} · ETA: ${fmtDate(s.eta)}</p><table style="width:100%;border-collapse:collapse"><thead><tr><th>Q #</th><th>Style</th><th>Buyer</th><th>Qty</th><th>Cartons</th><th>CBM</th><th>Value</th></tr></thead><tbody>${body}</tbody></table></div>`) }
+  function printShipment(s) {
+    const meta = shipmentMeta(s)
+    const lines = shipmentLines.filter(line => line.shipment_id === s.id).map(line => {
+      const saved = savedLineMeta(meta, line)
+      return shipmentPrintRow(sourceFor(line) || {}, {
+        qty:firstNonEmpty(line.shipped_qty, line.ship_qty, saved.qty),
+        cartons:firstNonEmpty(line.cartons, saved.cartons), cbm:firstNonEmpty(line.cbm, saved.cbm),
+      })
+    })
+    printHTML(shipmentInformationSheet({...meta,...s,seal_no:meta.seal_no}, lines.length ? lines : [s],
+      userRole?.username, fmtDate), null, 'Shipment Information Sheet')
+  }
   async function changeShipmentStatus(s, status) {
     if(s.status===status)return
     setSavingStatus(s.id);setStatusError('')
@@ -1214,15 +1258,14 @@ export default function Shipping() {
   function openNewShipment() { if (!selectedQueues.length) { alert('Select at least one queue to create shipment.'); return } if (!isAdmin && selectedQueues.some(isQueueRestricted)) { alert('Only admins can book/ship inactive or unassigned Qs.'); return } setEditDraft(null); setShowModal(true) }
   function openEditShipment(shipment) {
     const lines = shipmentLines.filter(l => l.shipment_id === shipment.id)
-    const preserveLines = lines.some(l => !l.queue_id) || bookingAllocations.some(l => l.shipment_id === shipment.id)
+    const linkedToBooking = bookingAllocations.some(a => a.shipment_id === shipment.id)
     const qRows = lines.map(l => {
       const queue = rows.find(q => q.id === l.queue_id)
-      if (!preserveLines) return queue
       const source = queue || orderRows[l.order_id]
-      return source && {...source, id:l.id}
+      return source && {...source, id:l.id, allowClose:!!queue && !linkedToBooking, savedQty:num(l.shipped_qty), balance_qty:num(l.shipped_qty) + (queue ? queue.balance_qty : Math.max(0, num(source.qty) - shipmentLines.filter(other => other.order_id === l.order_id).reduce((sum, other) => sum + num(other.shipped_qty), 0)))}
     }).filter(Boolean)
     if (!qRows.length || qRows.length !== lines.length) { alert('Could not find all orders or queues linked to this shipment.'); return }
-    setEditDraft({ shipment, lines, qRows, preserveLines })
+    setEditDraft({ shipment, lines, qRows, preserveLines:true })
     setShowModal(true)
   }
   return <div style={{ display:'flex', flexDirection:'column', height:'100%', background:'#fff', overflow:'hidden' }}>

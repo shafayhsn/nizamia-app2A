@@ -20,6 +20,10 @@ test('booking and shipment transactions preserve balances and reject concurrent 
    create table orders(id uuid primary key,total_qty numeric);
    create table library_items(id uuid primary key,name text not null,category text,is_active boolean default true);
    ${schema}
+   alter table shipping_booking_lines add column short_qty numeric;
+   alter table shipments add column gate_pass_no text, add column delivery_challan_no text,
+    add column gd_no text, add column hbl_hawb_no text, add column fi_no text,
+    add column lc_no text, add column tracking_url text;
    insert into users values('${owner.ownerId}','admin',true,false);
    insert into orders values('${order}',100);
    insert into order_queues values('${queue}','${order}',100,'Active');
@@ -27,6 +31,7 @@ test('booking and shipment transactions preserve balances and reject concurrent 
   `)
   await db.exec(fs.readFileSync(path.join(__dirname,'migrations/20261118_desktop_operational_records.sql'),'utf8'))
   await db.exec(fs.readFileSync(path.join(__dirname,'migrations/20261119_desktop_catalog_records.sql'),'utf8'))
+  await db.exec(fs.readFileSync(path.join(__dirname,'migrations/20261230_desktop_shipment_edits.sql'),'utf8'))
   await db.exec('set role service_role')
   const SQLite=await init(),local=new SQLite.Database()
   fs.writeFileSync(path.join(directory,'nizamia-app2a.sqlite'),Buffer.from(local.export()))
@@ -82,6 +87,20 @@ test('booking and shipment transactions preserve balances and reject concurrent 
   assert.equal(cloud.order_queues[0].qty-cloud.shipment_lines[0].shipped_qty,65)
   assert.equal((await read('payment_settlements'))[0].payload.received_pkr,1200)
   assert.equal((await read('shipping_bookings'))[0]._local_only,false)
+  const shipmentEdit={kind:'shipment',action:'save',id:shipment.id,mode:'edit',beforeNotes:null,
+   header:{shipment_date:'2026-11-18',notes:'QA seal'},
+   lines:[{id:cloud.shipment_lines[0].id,before_qty:35,qty:28}]}
+  await change(shipmentEdit)
+  assert.equal((await read('shipment_lines'))[0].shipped_qty,28)
+  assert.equal((await read('shipping_booking_shipments'))[0].qty,28)
+  assert.equal((await pull()).shipment_lines[0].shipped_qty,35)
+  assert.equal((await flush()).archived,1)
+  await refresh()
+  assert.equal((await pull()).shipping_booking_shipments[0].qty,28)
+  assert.equal((await pull()).shipments[0].notes,'QA seal')
+  await assert.rejects(()=>change(shipmentEdit),/Shipment changed/)
+  await assert.rejects(()=>change({...shipmentEdit,beforeNotes:'QA seal',
+   lines:[{...shipmentEdit.lines[0],before_qty:28,qty:76}]}),/booking balance/)
   await assert.rejects(()=>change({kind:'booking',action:'delete',id:booking.id}),/related shipments/)
   await change({kind:'booking',action:'save',id:booking.id,header:{...bookingHeader,notes:'Local edit'},lines:[{order_id:order,queue_id:queue,qty:50}]})
   await db.query("update shipping_bookings set notes='New cloud notes' where id=$1",[booking.id])

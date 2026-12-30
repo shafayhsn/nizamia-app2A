@@ -1,8 +1,8 @@
-name: Package NZOS 1.1.22 desktop checkpoint
+name: Package NZOS 1.1.23 desktop checkpoint
 
 on:
   push:
-    branches: ['release/desktop-1.1.22']
+    branches: ['release/desktop-1.1.23']
   workflow_dispatch:
 
 permissions:
@@ -13,10 +13,9 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # The live desktop window follows the hosted app. Keep the local React
-  # fallback and SQLite bridge together at the verified desktop source revision.
+  # Package the bundled local screens with their SQLite and sync bridge.
   DESKTOP_SOURCE: ${{ github.sha }}
-  NZOS_VERSION: '1.1.22'
+  NZOS_VERSION: '1.1.23'
 
 jobs:
   web:
@@ -62,7 +61,7 @@ jobs:
       - run: npm install --no-audit --no-fund
         working-directory: desktop
       - name: Test the update picker, offline workspace and feature access
-        run: node --test desktop/shippingParity.test.cjs desktop/localDesktopAuth.test.cjs desktop/snapshotDownloadClient.test.cjs desktop/teamRole.test.mjs desktop/desktopUpdates.test.cjs desktop/windowsInstaller.test.cjs desktop/desktopOrderNoteRoundTrip.test.cjs desktop/desktopSyncLoop.test.cjs server/fulfillment.test.cjs server/hrAttendance.test.cjs tests/page-visibility.test.mjs
+        run: node --test desktop/shippingParity.test.cjs server/desktopOperationalRecords.test.cjs desktop/localDesktopAuth.test.cjs desktop/snapshotDownloadClient.test.cjs desktop/teamRole.test.mjs desktop/desktopUpdates.test.cjs desktop/windowsInstaller.test.cjs desktop/desktopOrderNoteRoundTrip.test.cjs desktop/desktopSyncLoop.test.cjs server/fulfillment.test.cjs server/hrAttendance.test.cjs tests/page-visibility.test.mjs
       - name: Build the packaged desktop screens
         run: npm run build
         env:
@@ -95,7 +94,7 @@ jobs:
 
   publish:
     needs: desktop
-    if: github.ref == 'refs/heads/release/desktop-1.1.22'
+    if: github.ref == 'refs/heads/release/desktop-1.1.23'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -125,7 +124,7 @@ jobs:
             exit 0
           else
             gh release create "$tag" --target "$GITHUB_SHA" --draft --title "NZOS $NZOS_VERSION" \
-              --notes "Intel Mac and Windows x64 packages for web checkpoint 5562d31a. Adds My To-Dos with local SQLite saves and per-account cloud sync. The packaged offline workspace uses desktop source $DESKTOP_SOURCE. Booking and shipment numbers are assigned when offline records sync. Short shipments can be queued offline. Store Receipts, Work Order Tracking and HR & Attendance require an online connection." \
+              --notes "Includes the Shipment Information Sheet, Seal # and offline shipment quantity edits with booking balance sync. Mac Intel and Windows x64. Desktop source: $DESKTOP_SOURCE." \
               "$mac" "$mac.sha256" "$windows" "$windows.sha256"
           fi
           gh release edit "$tag" --draft=false --latest

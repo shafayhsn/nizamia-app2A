@@ -81,6 +81,63 @@ function build(input,rows,stamp){
   const brief=line=>select(line,['id','order_id','queue_id',kind==='booking'?'qty':'shipped_qty'])
   if(!equal(prior.map(brief),input.originalLines.map(brief).sort(byId)))throw Error('The document lines changed. Reopen it before saving.')
  }
+ if(kind==='shipment'&&input.mode==='edit'){
+  if(action!=='save'||!before||!equal(before.notes??null,input.beforeNotes??null))
+   throw Error('Shipment changed. Reopen it and try again.')
+  const header=select(input.header||{},fields.filter(field=>!['shipment_no','status'].includes(field)))
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(header.shipment_date||''))throw Error('Enter a shipment date.')
+  const requested=input.lines
+  if(!Array.isArray(requested)||requested.length>300||new Set(requested.map(line=>line.id)).size!==requested.length)
+   throw Error('Choose valid shipment lines.')
+  const all=rows(lineTable).map(line=>({...line}))
+  const allocations=rows('shipping_booking_shipments').map(row=>({...row}))
+  const bookingLines=rows('shipping_booking_lines')
+  const booked=line=>find('shipping_bookings',line.booking_id)?.status!=='Cancelled'
+  const sum=(items,key)=>items.reduce((total,row)=>total+Number(row[key]||0),0)
+  const ordered=[...requested].sort((a,b)=>(a.qty-a.before_qty)-(b.qty-b.before_qty)||a.id.localeCompare(b.id))
+  for(const entry of ordered){
+   const line=all.find(row=>row.id===entry.id&&row.shipment_id===target)
+   if(!line||Number(line.shipped_qty)!==entry.before_qty||!Number.isSafeInteger(entry.qty)||entry.qty<=0)
+    throw Error('Shipment quantities changed or the new quantity is invalid.')
+   let delta=entry.qty-entry.before_qty
+   const queue=line.queue_id&&find('order_queues',line.queue_id)
+   if(delta>0){
+    const order=find('orders',line.order_id)
+    const shipped=sum(all.filter(row=>row.order_id===line.order_id),'shipped_qty')
+    const short=sum(bookingLines.filter(row=>row.order_id===line.order_id&&booked(row)),'short_qty')
+    if(!order||delta>Number(order.total_qty)-shipped-short)
+     throw Error('Ship quantity exceeds the available order balance.')
+    if(line.queue_id&&(!queue||delta>Number(queue.qty)-sum(all.filter(row=>row.queue_id===queue.id),'shipped_qty')))
+     throw Error('Ship quantity exceeds the available queue balance.')
+   }
+   if(entry.close_queue&&queue&&queue.status!=='Completed')
+    write('order_queues',queue,{...queue,status:'Completed'})
+   if(!delta)continue
+   const sameLine=row=>row.order_id===line.order_id&&(row.queue_id??null)===(line.queue_id??null)
+   const linked=allocations.filter(row=>row.shipment_id===target&&bookingLines.some(book=>book.id===row.booking_line_id&&sameLine(book))).sort(byId)
+   if(linked.length){
+    if(sum(linked,'qty')!==sum(all.filter(row=>row.shipment_id===target&&sameLine(row)),'shipped_qty'))
+     throw Error('This shipment has a booking allocation mismatch.')
+    for(const row of linked){
+     const booking=bookingLines.find(book=>book.id===row.booking_line_id)
+     const available=Number(booking.qty)-Number(booking.short_qty||0)-sum(allocations.filter(a=>a.booking_line_id===booking.id),'qty')
+     const movement=delta<0?-Math.min(-delta,Number(row.qty)-1):booked(booking)?Math.min(delta,Math.max(0,available)):0
+     row.qty=Number(row.qty)+movement
+     delta-=movement
+     if(!delta)break
+    }
+    if(delta)throw Error(delta>0?'Ship quantity exceeds the available booking balance.':'This quantity would remove a booking allocation.')
+   }
+   write(lineTable,prior.find(row=>row.id===line.id),{...line,shipped_qty:entry.qty})
+   line.shipped_qty=entry.qty
+  }
+  for(const row of allocations.filter(row=>row.shipment_id===target)){
+   const old=find('shipping_booking_shipments',row.id)
+   if(Number(old.qty)!==Number(row.qty))write('shipping_booking_shipments',old,row)
+  }
+  write(table,before,{...before,...header})
+  return result(table,{mode:'edit',header,lines:requested},{notes:before.notes??null})
+ }
  const allocations=rows('shipping_booking_shipments')
  const linked=allocations.filter(row=>kind==='booking'?prior.some(line=>row.booking_line_id===line.id):row.shipment_id===target).sort(byId)
  const payments=kind==='shipment'?rows('payment_settlements').filter(row=>row.shipment_id===target).sort(byId):[]
