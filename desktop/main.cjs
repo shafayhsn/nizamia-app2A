@@ -1092,12 +1092,38 @@ app.whenReady().then(async () => {
             if(asset&&answer.response===0){
               const target=await dialog.showSaveDialog(owner,{title:'Save Nizamia App-2A update',defaultPath:path.join(app.getPath('downloads'),asset.name),buttonLabel:'Download',filters:[{name:'NZOS Installer',extensions:[windows?'exe':'dmg']}]})
               if(target.canceled||!target.filePath)return
-              const progress=new BrowserWindow({parent:owner,modal:true,width:410,height:170,resizable:false,minimizable:false,maximizable:false,title:'Downloading App Update',webPreferences:{nodeIntegration:false,contextIsolation:true,sandbox:true}})
+              const progress=new BrowserWindow({parent:owner,modal:true,width:420,height:185,resizable:false,minimizable:false,maximizable:false,title:'Downloading App Update',webPreferences:{nodeIntegration:false,contextIsolation:true,sandbox:true}})
               progress.setMenuBarVisibility(false)
-              progress.loadURL('data:text/html;charset=utf-8,'+encodeURIComponent('<body style="font:14px system-ui;padding:20px"><strong>Downloading verified update…</strong><p>Keep this window open. The downloaded installer will be checked before use.</p></body>'))
               try{
-                await downloadVerifiedInstaller({asset,destination:target.filePath})
-                progress.close()
+                await progress.loadURL('data:text/html;charset=utf-8,'+encodeURIComponent(`<!doctype html>
+                  <style>
+                    body{margin:0;padding:20px;font:14px system-ui;color:#191929}
+                    strong{font-size:16px} progress{display:block;width:100%;height:14px;margin:14px 0 8px;accent-color:#2563eb}
+                    .stats{display:flex;justify-content:space-between;gap:8px;color:#454956;font-variant-numeric:tabular-nums}
+                  </style>
+                  <strong id="update-status">Connecting to download server…</strong>
+                  <progress id="update-progress" max="100" aria-labelledby="update-status"></progress>
+                  <div class="stats"><span id="update-percent">0% downloaded</span><span id="update-eta">Estimating time…</span></div>`))
+                await downloadVerifiedInstaller({asset,destination:target.filePath,onProgress:({stage,bytes,total,secondsRemaining})=>{
+                  if(progress.isDestroyed())return
+                  const verifying=stage==='verifying'
+                  const percent=verifying?100:Math.min(99,Math.floor(bytes/total*100))
+                  let eta='Estimating time…'
+                  if(verifying)eta='Download complete'
+                  else if(secondsRemaining!==null){
+                    const minutes=Math.floor(secondsRemaining/60)
+                    const seconds=secondsRemaining%60
+                    eta=(minutes?minutes+' min ':'')+seconds+' sec remaining'
+                  }
+                  const heading=verifying?'Verifying installer…':'Downloading app update…'
+                  progress.webContents.executeJavaScript(`
+                    document.getElementById('update-status').textContent=${JSON.stringify(heading)};
+                    document.getElementById('update-progress').value=${percent};
+                    document.getElementById('update-percent').textContent=${JSON.stringify(percent+'% downloaded')};
+                    document.getElementById('update-eta').textContent=${JSON.stringify(eta)};
+                  `).catch(()=>{})
+                }})
+                if(!progress.isDestroyed())progress.close()
                 if(windows){
                   const answer=await dialog.showMessageBox(owner,{type:'info',title:'Install NZOS update',message:'Back up your database and open the Windows installer?',detail:'Save any open edits before continuing.',buttons:['Back Up and Install','Later'],defaultId:1,cancelId:1})
                   if(answer.response===0){

@@ -1,8 +1,8 @@
-name: Package NZOS 1.1.23 desktop checkpoint
+name: Package NZOS 1.1.24 desktop checkpoint
 
 on:
   push:
-    branches: ['release/desktop-1.1.23']
+    branches: ['release/desktop-1.1.24']
   workflow_dispatch:
 
 permissions:
@@ -15,7 +15,7 @@ concurrency:
 env:
   # Package the bundled local screens with their SQLite and sync bridge.
   DESKTOP_SOURCE: ${{ github.sha }}
-  NZOS_VERSION: '1.1.23'
+  NZOS_VERSION: '1.1.24'
 
 jobs:
   web:
@@ -94,7 +94,7 @@ jobs:
 
   publish:
     needs: desktop
-    if: github.ref == 'refs/heads/release/desktop-1.1.23'
+    if: github.ref == 'refs/heads/release/desktop-1.1.24'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -124,7 +124,7 @@ jobs:
             exit 0
           else
             gh release create "$tag" --target "$GITHUB_SHA" --draft --title "NZOS $NZOS_VERSION" \
-              --notes "Includes the Shipment Information Sheet, Seal # and offline shipment quantity edits with booking balance sync. Mac Intel and Windows x64. Desktop source: $DESKTOP_SOURCE." \
+              --notes "Adds live download progress, percent complete and estimated time remaining to the in-app updater. Mac Intel and Windows x64. Desktop source: $DESKTOP_SOURCE." \
               "$mac" "$mac.sha256" "$windows" "$windows.sha256"
           fi
           gh release edit "$tag" --draft=false --latest

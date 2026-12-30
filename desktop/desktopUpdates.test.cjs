@@ -21,7 +21,20 @@ const fs=require('node:fs');const os=require('node:os');const path=require('node
  assert.ok(asset)
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'app2a-updater-'))
  const dest=path.join(dir,'update.dmg')
- await downloadVerifiedInstaller({platform:'darwin',asset,destination:dest,requestStream:async()=>Readable.from([payload])})
+ const updates=[]
+ const chunk=256*1024
+ async function* chunks(){
+  yield payload.subarray(0,chunk)
+  await new Promise(resolve=>setTimeout(resolve,1100))
+  yield payload.subarray(chunk,2*chunk)
+  yield payload.subarray(2*chunk)
+ }
+ await downloadVerifiedInstaller({platform:'darwin',asset,destination:dest,
+  requestStream:async()=>Readable.from(chunks()),
+  onProgress:progress=>updates.push(progress)})
+ assert.deepEqual(updates[0],{stage:'downloading',bytes:chunk,total:payload.length,secondsRemaining:null})
+ assert.ok(updates.some(event=>event.bytes===2*chunk&&event.secondsRemaining>0))
+ assert.deepEqual(updates.at(-1),{stage:'verifying',bytes:payload.length,total:payload.length,secondsRemaining:0})
  assert.equal(fs.readFileSync(dest).length,payload.length)
  await assert.rejects(downloadVerifiedInstaller({platform:'darwin',asset,destination:dest,requestStream:async()=>Readable.from([payload])}),/EEXIST/)
  assert.equal(fs.readFileSync(dest).length,payload.length)

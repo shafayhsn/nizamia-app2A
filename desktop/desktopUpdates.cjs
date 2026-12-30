@@ -71,7 +71,7 @@ function requestInstaller(url,redirects=0){
   req.on('error',reject)
  })
 }
-async function downloadVerifiedInstaller({asset,destination,requestStream=requestInstaller,platform=process.platform}){
+async function downloadVerifiedInstaller({asset,destination,requestStream=requestInstaller,platform=process.platform,onProgress}){
  if(!asset||!installerPattern(platform).test(asset.name)||!/^https:\/\/github\.com\/shafayhsn\/nizamia-app2A\/releases\/download\//.test(asset.url)||!/^([a-f0-9]{64})$/.test(asset.digest)||!Number.isSafeInteger(asset.size)||asset.size<1000000||asset.size>MAX_INSTALLER_BYTES)throw Error('Release is missing a trusted SHA-256 installer')
  const dest=path.resolve(destination)
  if(path.extname(dest).toLowerCase()!==path.extname(asset.name).toLowerCase())throw Error('Choose the correct installer extension')
@@ -80,8 +80,27 @@ async function downloadVerifiedInstaller({asset,destination,requestStream=reques
  const hash=crypto.createHash('sha256')
  try{
   const response=await requestStream(asset.url)
-  const check=new Transform({transform(chunk,enc,cb){bytes+=chunk.length;if(bytes>asset.size){cb(new Error('Installer exceeds declared size'));return}hash.update(chunk);cb(null,chunk)}})
+  const started=performance.now()
+  let lastReport=-Infinity
+  function report(stage,now){
+   if(typeof onProgress!=='function')return
+   const elapsed=(now-started)/1000
+   const secondsRemaining=stage==='verifying'?0:elapsed>=1&&bytes>0?Math.ceil((asset.size-bytes)*elapsed/bytes):null
+   try{onProgress({stage,bytes,total:asset.size,secondsRemaining})}catch{}
+  }
+  const check=new Transform({transform(chunk,enc,cb){
+   bytes+=chunk.length
+   if(bytes>asset.size){cb(new Error('Installer exceeds declared size'));return}
+   hash.update(chunk)
+   const now=performance.now()
+   if(bytes<asset.size&&now-lastReport>=250){
+    lastReport=now
+    report('downloading',now)
+   }
+   cb(null,chunk)
+  }})
   await pipeline(response,check,fs.createWriteStream(temp,{flags:'wx',mode:0o600}))
+  if(bytes===asset.size)report('verifying',performance.now())
   if(bytes!==asset.size||hash.digest('hex')!==asset.digest){throw Error('Installer SHA-256 verification failed')}
   // Atomic no-clobber promotion: never replace an existing file or symlink.
   fs.linkSync(temp,dest)
