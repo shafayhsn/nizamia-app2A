@@ -22,6 +22,8 @@ if(app.isPackaged && ['darwin','win32'].includes(process.platform)) {
   app.setName('NZOS')
 }
 let rebuildMenu=()=>{}
+let promptForDesktopUpdate
+let updateNotice
 let desktopAuth,cloudSessionStore
 let staffDirectory=null
 function getDatabaseDirectory(){
@@ -425,10 +427,34 @@ app.whenReady().then(async () => {
     const url=new URL(request.url)
     if(url.hostname!=='local')return new Response('Not found',{status:404})
     if(url.pathname==='/api/market-rates')return marketRates(request.method)
+    if(url.pathname==='/api/offline/app-update'){
+      const userId=desktopAuth?.status().user?.id
+      if(!userId)return new Response(null,{status:401})
+      if(request.method==='GET'){
+        if(!net.isOnline())return Response.json({available:null,retry:true},{headers:{'Cache-Control':'no-store'}})
+        try{
+          const {checkForDesktopRelease}=require('./desktopUpdates.cjs')
+          const result=await checkForDesktopRelease({currentVersion:app.getVersion()})
+          const signedIn=desktopAuth?.status().user?.id===userId
+          if(signedIn)updateNotice=result.status==='newer'&&result.asset?{userId,result}:null
+          return Response.json({available:signedIn&&updateNotice?updateNotice.result.version:null},{headers:{'Cache-Control':'no-store'}})
+        }catch{
+          return Response.json({available:null,retry:true},{headers:{'Cache-Control':'no-store'}})
+        }
+      }
+      if(request.method==='POST'){
+        const owner=BrowserWindow.getFocusedWindow()
+        if(!owner?.webContents.getURL().startsWith('app2a://local/')||updateNotice?.userId!==userId||!promptForDesktopUpdate)
+          return new Response(null,{status:409})
+        await promptForDesktopUpdate({owner,notice:updateNotice.result})
+        return new Response(null,{status:204})
+      }
+      return new Response(null,{status:405})
+    }
     if(url.pathname==='/api/offline/auth'){
       if(request.method!=='POST')return new Response('Method not allowed',{status:405})
       try{const raw=await request.text();if(raw.length>2048)return Response.json({error:'Request too large'},{status:413});const input=JSON.parse(raw);if(!desktopAuth)return Response.json({error:'Local account not ready'},{status:503});let data;if(input.action==='status')data=desktopAuth.status();else if(input.action==='login'){
-        desktopAuth.logout();staffDirectory=null;clearOnlineSession()
+        updateNotice=null;desktopAuth.logout();staffDirectory=null;clearOnlineSession()
         let networkUnavailable=false
         try{
           const response=await fetch(APP_URL+'/api/oms',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'login',identifier:input.username,password:input.password,desktopEnrollment:true}),signal:AbortSignal.timeout(10000)})
@@ -485,7 +511,7 @@ app.whenReady().then(async () => {
           }
           activateOnlineSession(data.user,cloudSessionStore?.read(data.user.id))
         }
-      }else if(input.action==='logout'){const user=desktopAuth.status().user;if(user)cloudSessionStore?.clear(user.id);clearOnlineSession();data=desktopAuth.logout();}else return Response.json({error:'Unknown action'},{status:400});rebuildMenu();return Response.json({data},{headers:{'Cache-Control':'no-store'}})}catch(error){return Response.json({error:error.message},{status:401})}
+      }else if(input.action==='logout'){updateNotice=null;const user=desktopAuth.status().user;if(user)cloudSessionStore?.clear(user.id);clearOnlineSession();data=desktopAuth.logout();}else return Response.json({error:'Unknown action'},{status:400});rebuildMenu();return Response.json({data},{headers:{'Cache-Control':'no-store'}})}catch(error){return Response.json({error:error.message},{status:401})}
     }
     const dailyAction=url.pathname==='/api/oms'?url.searchParams.get('action'):null
     if(dailyAction==='printDailySheet'){
@@ -1078,17 +1104,19 @@ app.whenReady().then(async () => {
       { label: 'Verify Local Snapshot…', click: () => inspectSnapshot(BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0], getDatabaseDirectory()) },
       { label: 'Browse Local Data (Read Only)…', click: openLocalData }
   ]
-  const update =
-      { label: 'Check for App Updates…', click: async()=>{
+  let updateInProgress=false
+  promptForDesktopUpdate=async({owner,notice}={})=>{
+        if(updateInProgress)return
+        updateInProgress=true
         const {checkForDesktopRelease,downloadVerifiedInstaller}=require('./desktopUpdates.cjs')
-        const owner=BrowserWindow.getFocusedWindow()||BrowserWindow.getAllWindows()[0]
+        owner ||= BrowserWindow.getFocusedWindow()||BrowserWindow.getAllWindows()[0]
         try{
-          const result=await checkForDesktopRelease({currentVersion:app.getVersion()})
+          const result=notice||await checkForDesktopRelease({currentVersion:app.getVersion()})
           if(result.status==='newer'){
             const windows=process.platform==='win32'
             const asset=result.asset
             const detail='Installed: '+app.getVersion()+'\nAvailable: '+result.version+'\n\n'+(asset?'Verified installer available ('+Math.round(asset.size/1048576)+' MB).':'No SHA-256-verified installer for this computer is attached to this release.')
-            const answer=await dialog.showMessageBox(owner,{type:'info',title:'Nizamia App-2A updates',message:'New desktop version available',detail,buttons:asset?[windows?'Download Windows Installer':'Download Verified DMG','Open Release Page','Later']:['Open Release Page','Later'],defaultId:0,cancelId:asset?2:1})
+            const answer=await dialog.showMessageBox(owner,{type:'info',title:'Nizamia App-2A updates',message:'New desktop version available',detail,buttons:notice?['Update Now','Continue Using '+app.getVersion()]:asset?[windows?'Download Windows Installer':'Download Verified DMG','Open Release Page','Later']:['Open Release Page','Later'],defaultId:0,cancelId:notice?1:asset?2:1})
             if(asset&&answer.response===0){
               const target=await dialog.showSaveDialog(owner,{title:'Save Nizamia App-2A update',defaultPath:path.join(app.getPath('downloads'),asset.name),buttonLabel:'Download',filters:[{name:'NZOS Installer',extensions:[windows?'exe':'dmg']}]})
               if(target.canceled||!target.filePath)return
@@ -1151,13 +1179,15 @@ app.whenReady().then(async () => {
                   if(openError)throw Error(openError)
                 }
               }catch(error){if(!progress.isDestroyed())progress.close();throw error}
-            }else if(answer.response===(asset?1:0))await shell.openExternal(result.url)
+            }else if(!notice&&answer.response===(asset?1:0))await shell.openExternal(result.url)
           }else{
             const answer=await dialog.showMessageBox(owner,{type:'info',title:'Nizamia App-2A updates',message:result.status==='current'?'No newer published release':'No published desktop release yet',detail:'Installed: '+app.getVersion()+'\n\nTest builds from GitHub Actions are separate from published update releases.',buttons:['OK','View Test Builds'],defaultId:0,cancelId:0})
             if(answer.response===1)await shell.openExternal('https://github.com/shafayhsn/nizamia-app2A/actions/workflows/desktop-mac-intel.yml')
           }
         }catch(error){await dialog.showMessageBox(owner,{type:'warning',title:'Update check failed',message:'The update could not be downloaded or verified',detail:error.message+'\n\nYour installed app and local database have not been changed.',buttons:['OK']})}
-      } }
+        finally{updateInProgress=false}
+  }
+  const update={label:'Check for App Updates…',click:()=>promptForDesktopUpdate()}
   const destinations = [
     ['Orders','orders',[['Buyer Purchase Orders','/orders?tab=orders'],['Queues','/orders?tab=queues']]],
     ['Parcels','parcels',[['Ready for Dispatch','/parcels?tab=ready'],['Dispatched Parcels','/parcels?tab=dispatched']]],

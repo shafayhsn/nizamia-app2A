@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useRef, useEffect } from 'react'
 import { Bell, Cloud, CloudOff, RefreshCw, AlertCircle, ClipboardCheck, Check, ExternalLink, X, Calculator, CalendarDays, Package, FilePlus2, ListTodo, PlusCircle, Scissors, Ship, BarChart3, ShoppingCart, Users, Truck, BookOpen, Settings } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { subscribeSync, syncSnapshot, resetSyncError } from '../../lib/syncTracker'
@@ -121,6 +121,51 @@ export default function Topbar({onOpenDeadlines}) {
   const [notificationView, setNotificationView] = useState('all')
   const { events } = useDeadlineEvents()
   const desktopNotifications = location.protocol === 'app2a:'
+  const [desktopUpdate, setDesktopUpdate] = useState(null)
+  const promptingUpdate = useRef(false)
+  const availableUpdate = desktopUpdate?.userId === userId ? desktopUpdate.version : null
+  useEffect(() => {
+    if (!desktopNotifications || !userId) return
+    let active = true
+    let checking = false
+    let checked = false
+    async function check() {
+      if (checking || checked || !navigator.onLine) return
+      checking = true
+      try {
+        const response = await fetch('/api/offline/app-update', { cache:'no-store' })
+        if (!response.ok) return
+        const { available, retry } = await response.json()
+        if (!active || retry) return
+        checked = true
+        setDesktopUpdate({ userId, version:available })
+      } catch {
+        // A release check is optional and independent of sign-in.
+      } finally {
+        checking = false
+      }
+    }
+    check()
+    window.addEventListener('online', check)
+    return () => { active = false; window.removeEventListener('online', check) }
+  }, [desktopNotifications, userId])
+
+  async function openNotifications() {
+    if (notificationsOpen || !availableUpdate) {
+      setNotificationsOpen(open => !open)
+      return
+    }
+    if (promptingUpdate.current) return
+    promptingUpdate.current = true
+    try {
+      await fetch('/api/offline/app-update', { method:'POST' })
+    } catch {
+      // Deadline notifications remain available when the desktop prompt fails.
+    } finally {
+      promptingUpdate.current = false
+      setNotificationsOpen(true)
+    }
+  }
   const readStoredIds = key => {
     try {
       const ids = JSON.parse(localStorage.getItem(key) || '[]')
@@ -205,7 +250,7 @@ export default function Topbar({onOpenDeadlines}) {
     setTaskReadIds(ids=>[...new Set([...ids,...fresh])])
   }
   const notificationRows = [...overdueEvents(events), ...dueWithin24h(events).filter(e => e.status !== 'overdue')]
-  const notificationCount = notificationRows.filter(e => !readNotificationIds.includes(e.id)).length
+  const notificationCount = notificationRows.filter(e => !readNotificationIds.includes(e.id)).length + (availableUpdate ? 1 : 0)
   const markNotificationsRead = (ids) => {
     if (!userId || !storageKey) return
     const fresh = ids.filter(id => id && !readNotificationIds.includes(id))
@@ -355,7 +400,7 @@ export default function Topbar({onOpenDeadlines}) {
       </div>
 
       <div style={{ position: 'relative' }}>
-        <button onClick={() => setNotificationsOpen(v => !v)} title="Deadline notifications" style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#6b7280', padding: 6, position: 'relative', display: 'flex', borderRadius: 6 }}
+        <button onClick={openNotifications} title={availableUpdate ? 'App update available · '+availableUpdate : 'Deadline notifications'} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#6b7280', padding: 6, position: 'relative', display: 'flex', borderRadius: 6 }}
           onMouseEnter={e => e.currentTarget.style.background = '#f3f4f6'}
           onMouseLeave={e => e.currentTarget.style.background = 'none'}>
           <Bell size={18} strokeWidth={1.9} />
