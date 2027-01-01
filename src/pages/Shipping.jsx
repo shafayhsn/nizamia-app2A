@@ -947,7 +947,7 @@ function PaymentsTab({ shipments, shipmentLines, rows, orderRows, isAdmin=false 
     return () => { cancelled = true }
   }, [])
   const defaultCols = { shipment_no:true, buyer:true, ship_date:true, qty:true, invoice_value:true, buyer_due_date:true, received_pkr:true, fx_diff:true, tax_refund:true, rebate:true, net_pending:true, status:false }
-  const labels = { shipment_no:'Shipment No', buyer:'Buyer', ship_date:'Ship Date', qty:'Quantity', invoice_value:'Invoice Value', buyer_due_date:'Payment Due', received_pkr:'Received (USD / PKR)', fx_diff:'FX Diff', tax_refund:'Tax Refund PKR', rebate:'Rebate PKR', net_pending:'PKR Pending', status:'Status' }
+  const labels = { shipment_no:'Shipment No', buyer:'Buyer', ship_date:'Ship Date', qty:'Quantity', invoice_value:'Invoice Value', buyer_due_date:'Payment Due', received_pkr:'Received (USD / PKR)', fx_diff:'FX Diff', tax_refund:'Tax Refund PKR', rebate:'Rebate PKR', net_pending:'Pending', status:'Status' }
   const defaultOrder = ['shipment_no','buyer','ship_date','qty','invoice_value','buyer_due_date','received_pkr','fx_diff','tax_refund','rebate','net_pending']
   const savedPayView = loadTableView('shipping.payments', defaultCols, defaultOrder)
   const [visibleCols, setVisibleCols] = useState(savedPayView.visible)
@@ -1085,7 +1085,11 @@ function PaymentsTab({ shipments, shipmentLines, rows, orderRows, isAdmin=false 
     if (k==='fx_diff') return s.received_pkr ? moneyCurrency(s.fx_diff, 'PKR') : '—'
     if (k==='tax_refund') return !s.refund_eligible ? 'Not Due' : s.tax_not_applicable ? 'N/A' : `${pkr(s.tax_expected_amount)}${s.tax_done ? ' ✓' : ''}`
     if (k==='rebate') return !s.refund_eligible ? 'Not Due' : s.rebate_not_applicable ? 'N/A' : `${pkr(s.rebate_expected_amount)}${s.rebate_done ? ' ✓' : ''}`
-    if (k==='net_pending') return pkr(s.net_pending)
+    if (k==='net_pending') {
+      const invoiceBalance = moneyCurrency(s.buyer_pending_fcy, s.currency)
+      const pkrBalance = pkr(s.net_pending)
+      return jsx ? <div><div>{invoiceBalance}</div><div style={{ fontSize:10.5, color:'#6b7280' }}>{pkrBalance}</div></div> : `${invoiceBalance} / ${pkrBalance}`
+    }
     if (k==='status' && jsx) return <select aria-label={`Payment status ${s.shipment_no}`} disabled={saving} style={{...inputStyle,height:28,minWidth:110}} value={s.payment_status} onChange={e=>changePaymentStatus(s,e.target.value)}>{statuses.map(v=><option key={v}>{v}</option>)}</select>
     if (k==='status') return s.payment_status
     return s[k] || '—'
