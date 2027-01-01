@@ -10,6 +10,7 @@ import { formatDate as appFormatDate } from '../lib/utils'
 import React, { useEffect, useMemo, useState, useRef } from 'react'
 import { supabase } from '../lib/supabase'
 import { Plus, X, Search, Settings, Printer, Edit3, Trash2, Download, RefreshCw, RefreshCcw, ExternalLink, ListChecks } from 'lucide-react'
+import { exportReceivableReport } from './exportReceivableReport'
 import { shipmentInformationSheet } from './shipmentInformationSheet'
 import { printHTML } from '../components/PrintReports'
 import { useAuth } from '../lib/authContext'
@@ -919,6 +920,7 @@ function PaymentSettlementModal({ row, settlement, onClose, onSave, isAdmin=fals
 }
 
 function PaymentsTab({ shipments, shipmentLines, rows, orderRows, isAdmin=false }) {
+  const { userRole } = useAuth()
   const [search, setSearch] = useShippingFilterMemory('payments.search','')
   const [groupBy, setGroupBy] = useShippingFilterMemory('payments.group','none')
   const [sort, setSort] = useShippingFilterMemory('payments.sort',{ col:'buyer_due_date', dir:'asc' })
@@ -987,7 +989,7 @@ function PaymentsTab({ shipments, shipmentLines, rows, orderRows, isAdmin=false 
     const buyerPending = buyerPendingFcy * (num(st.bank_realisation_rate) || num(st.today_pkr_rate) || DEFAULT_PKR_RATE)
     const refundEligible = buyerPendingFcy <= 0.01 && (num(st.buyer_received_fcy)>0 || (st.invoice_adjustments||[]).length>0 || st.buyer_done === true)
     const netPending = st.legacy_settled === true ? 0 : buyerPending + (refundEligible ? taxPending + rebatePending : 0)
-    const row = { ...s, ...st, tax_expected_amount:actualTaxExpected, rebate_expected_amount:actualRebateExpected, value:dueAmount, original_value:s.value, expected_pkr:expectedPkr, fx_diff:fxDiff, tax_pending:taxPending, rebate_pending:rebatePending, refund_eligible:refundEligible, buyer_pending:buyerPending, net_pending:netPending }
+    const row = { ...s, ...st, tax_expected_amount:actualTaxExpected, rebate_expected_amount:actualRebateExpected, value:dueAmount, original_value:s.value, expected_pkr:expectedPkr, fx_diff:fxDiff, tax_pending:taxPending, rebate_pending:rebatePending, refund_eligible:refundEligible, buyer_pending:buyerPending, buyer_pending_fcy:st.legacy_settled === true ? 0 : buyerPendingFcy, net_pending:netPending }
     row.payment_status = paymentStatus(row)
     return row
   })
@@ -1089,7 +1091,31 @@ function PaymentsTab({ shipments, shipmentLines, rows, orderRows, isAdmin=false 
     return s[k] || '—'
   }
   function exportCSV(list=filtered){ const head=visibleKeys.map(k=>labels[k]); const lines=[head.join(',')].concat(list.map(s=>visibleKeys.map(k=>`"${String(cellValue(s,k,false)).replace(/"/g,'""')}"`).join(','))); const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([lines.join('\n')],{type:'text/csv'})); a.download='shipment-settlements.csv'; a.click() }
-  function printList(list=filtered){ const head=visibleKeys.map(k=>`<th style="border:1px solid #ddd;padding:8px;background:#f5f5f5;text-align:left">${labels[k]}</th>`).join(''); const body=list.map(s=>`<tr>${visibleKeys.map(k=>`<td style="border:1px solid #ddd;padding:8px">${cellValue(s,k,false)}</td>`).join('')}</tr>`).join(''); printHTML(`<div style="font-family:Arial;padding:24px"><h2>Shipment Settlement / Payments</h2><table style="width:100%;border-collapse:collapse"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`) }
+  function printList(list=filtered) {
+    const reportRows = list.map(s => {
+      const meta = shipmentMeta(s)
+      const shipmentStatus = meta.display_status || s.status
+      const statusAt = [...(Array.isArray(meta.status_history) ? meta.status_history : [])]
+        .reverse().find(entry => entry?.to === shipmentStatus)?.at
+      return {
+        invoiceNo:meta.historical?.invoice_no || s.shipment_no,
+        buyer:s.buyer, container:firstNonEmpty(s.container_no, s.container_number, meta.container_no),
+        shipmentStatus, statusAt, shipDate:s.ship_date, etd:s.etd, eta:s.eta,
+        revisedEta:firstNonEmpty(s.revised_eta, meta.revised_eta, meta.historical?.revised_eta),
+        dueDate:s.buyer_due_date, quantity:num(s.qty), invoice:num(s.value),
+        received:num(s.buyer_received_fcy), balance:s.buyer_pending_fcy, currency:s.currency,
+      }
+    })
+    const filters = {
+      'Date Filter': ({week:'Due This Week', month:'Due This Month'})[quickFilter] || 'All dates',
+      'Buyers': filterBuyer ? filterBuyer.join(', ') || 'None' : 'All',
+      'Payment Filter': [filterStatus ? filterStatus.join(', ') || 'None' : 'All',
+        ({overdue:'Overdue', completed:'Settled'})[quickFilter]].filter(Boolean).join(' · '),
+      ...(search.trim() ? { Search: search.trim() } : {}),
+      ...(selected.length ? { Scope: selected.length + ' selected' } : {}),
+    }
+    printHTML(exportReceivableReport(reportRows, { username:userRole?.username, filters }), null, 'Export Receivable Report')
+  }
   const actionBtnStyle = { height:32, width:34, padding:0, display:'inline-flex', alignItems:'center', justifyContent:'center', lineHeight:1 }
   function renderCell(s,k){ const right=['qty','invoice_value','received_pkr','fx_diff','tax_refund','rebate','net_pending'].includes(k); return <td key={k} style={{ ...tdStyle, textAlign:right?'right':'left', whiteSpace:'normal', overflow:'hidden' }}>{cellValue(s,k,true)}</td> }
   return <div style={{ display:'flex', flexDirection:'column', flex:1, minHeight:0, background:'#fff' }}>
