@@ -8,10 +8,9 @@ const karaDate = new Intl.DateTimeFormat('en-CA', {
 const shortDate = new Intl.DateTimeFormat('en-GB', {
   timeZone:'UTC', year:'2-digit', month:'short', day:'2-digit'
 })
-const quantity = new Intl.NumberFormat('en-US', {maximumFractionDigits:2})
-const amount = new Intl.NumberFormat('en-US', {minimumFractionDigits:2, maximumFractionDigits:2})
+const wholeNumber = new Intl.NumberFormat('en-US', {maximumFractionDigits:0})
 const currencySymbols = {USD:'$', EUR:'€', GBP:'£', PKR:'Rs '}
-const money = (value, currency) => (currencySymbols[currency] ?? currency+' ') + amount.format(value)
+const money = (value, currency) => (currencySymbols[currency] ?? currency+' ') + wholeNumber.format(value)
 const day = 86400000
 const date = (value, useKarachi = false) => {
   if (!value) return null
@@ -56,12 +55,12 @@ export function exportReceivableReport(rows, {username, filters, now = new Date(
       <td>${showDate(date(row.shipDate))}</td><td>${showDate(date(row.etd))}</td><td>${showDate(eta)}</td>
       <td>${showDate(revised)}${secondary(etaShift ? (etaShift>0?'+':'−')+days(etaShift) : '')}</td>
       <td>${escape(etaDetail)}</td><td>${showDate(due)}${secondary(dueDetail)}</td>
-      <td class="r-num">${quantity.format(row.quantity)}</td><td class="r-num">${escape(money(row.invoice,currency))}</td>
+      <td class="r-num">${wholeNumber.format(row.quantity)}</td><td class="r-num">${escape(money(row.invoice,currency))}</td>
       <td class="r-num">${escape(money(row.received,currency))}</td><td class="r-num">${escape(money(row.balance,currency))}</td></tr>`
   }).join('')
   const multiCurrency = totals.size > 1
   const totalRows = [...totals].map(([currency, sum]) =>
-    `<tr><th colspan="9" scope="row">TOTAL${multiCurrency?' · '+escape(currency):''}</th><td class="r-num">${quantity.format(sum.quantity)}</td>
+    `<tr><th colspan="9" scope="row">TOTAL${multiCurrency?' · '+escape(currency):''}</th><td class="r-num">${wholeNumber.format(sum.quantity)}</td>
       ${[sum.invoice, sum.received, sum.balance].map(value => '<td class="r-num">'+escape(money(value,currency))+'</td>').join('')}</tr>`).join('')
   const headings = ['#','Invoice # / Buyer','Container # / Status','Ex-Factory Date','ETD','ETA','Revised ETA','Days to ETA','Payment Due Date','Shipped Qty (Pcs)','Invoice Value','Received Amount','Balance Payment']
   const widths = [3,13,12,7,7,7,7,6,8,7,7,8,8]
